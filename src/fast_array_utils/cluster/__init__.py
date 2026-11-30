@@ -40,7 +40,8 @@ def kmeans_plusplus(x: NDArray[np.number[Any]], /, k: int, *, rng: np.random.Gen
     ----------
     x
         Dense data, shape (n, d).
-        float32 and float64 are used as they are; other dtypes become float64.
+        float32 and float64 are used as they are (float32 becomes float64 if squares could overflow it);
+        other dtypes become float64.
     k
         Number of centers, 1 ≤ k ≤ n.
     rng
@@ -90,13 +91,14 @@ def kmeans(
     ----------
     x
         Dense data, shape (n, d); sparse and dask arrays aren’t supported.
-        float32 and float64 are used as they are; other dtypes become float64.
+        float32 and float64 are used as they are (float32 becomes float64 if squares could overflow it);
+        other dtypes become float64.
     k
         Number of clusters, 1 ≤ k ≤ n.
     rng
         Source of the random draws for seeding.
     init
-        Initial centers, shape (k, d); seeding is skipped.
+        Initial centers, shape (k, d), finite; seeding is skipped.
     max_iter
         Maximum number of Lloyd iterations.
     tol
@@ -104,7 +106,7 @@ def kmeans(
     n_local_trials
         Seeding candidates per step; default ``2 + int(ln k)``, as scikit-learn.
     seed_sample
-        Seed on this many random rows only.
+        Seed on this many random rows only, at least k.
     max_moved
         Also stop once a pass changes at most this many labels (0: only when nothing moves, or by ``tol``).
 

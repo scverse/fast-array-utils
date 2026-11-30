@@ -176,6 +176,72 @@ def test_non_finite(func: object, value: float) -> None:
         func(x, 2, rng=np.random.default_rng(0))  # type: ignore[operator]
 
 
+@pytest.mark.parametrize("order", ["C", "F"])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_init_layout_and_dtype(order: str, dtype: type) -> None:
+    x = _data(500, 8, 5, seed=0)
+    init = x[:5].astype(np.float64)
+    res = kmeans(x, 5, rng=np.random.default_rng(0), init=np.array(init, dtype=dtype, order=order))  # type: ignore[call-overload]
+    np.testing.assert_array_equal(res.labels, _lloyd(x, init))
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        pytest.param((3, 8), id="k-too-small"),
+        pytest.param((9, 8), id="k-too-large"),
+        pytest.param((8,), id="1d"),
+        pytest.param((5, 4), id="d-too-small"),
+        pytest.param((5, 20), id="d-too-large"),
+    ],
+)
+def test_invalid_init_shape(shape: tuple[int, ...]) -> None:
+    with pytest.raises(ValueError, match="init"):
+        kmeans(_data(500, 8, 5, seed=0), 5, rng=np.random.default_rng(0), init=np.zeros(shape))
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf])
+def test_non_finite_init(value: float) -> None:
+    init = np.zeros((5, 8))
+    init[2, 3] = value
+    with pytest.raises(ValueError, match="init"):
+        kmeans(_data(500, 8, 5, seed=0), 5, rng=np.random.default_rng(0), init=init)
+
+
+@pytest.mark.parametrize("kw", [{"n_local_trials": 0}, {"n_local_trials": -1}, {"seed_sample": 4}, {"seed_sample": 0}])
+def test_invalid_seeding_parameters(kw: dict[str, int]) -> None:
+    (name,) = kw
+    with pytest.raises(ValueError, match=name):
+        kmeans(_data(500, 8, 5, seed=0), 5, rng=np.random.default_rng(0), **kw)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("scale", [1e15, 1e18, 1e19, 1e20, 1e25, 1e35])
+def test_large_float32(scale: float) -> None:
+    """Squares that overflow float32 don’t change the labels: they are those of float64 Lloyd."""
+    x = (np.random.default_rng(0).normal(size=(500, 8)) * scale).astype(np.float32)
+    seeds = kmeans_plusplus(x, 5, rng=np.random.default_rng(0))
+    np.testing.assert_array_equal(seeds, kmeans_plusplus(x.astype(np.float64), 5, rng=np.random.default_rng(0)))
+    res = kmeans(x, 5, rng=np.random.default_rng(0), init=seeds)
+    np.testing.assert_array_equal(res.labels, _lloyd(x, seeds))
+
+
+def test_large_init() -> None:
+    """Centers far outside the range of float32 data, whose squares overflow float32."""
+    x = _data(500, 8, 5, seed=0)
+    init = x[:5].astype(np.float64)
+    init[0] = 1e25
+    res = kmeans(x, 5, rng=np.random.default_rng(0), init=init, max_iter=0)
+    np.testing.assert_array_equal(res.labels, _lloyd(x, init, max_iter=0))
+
+
+@pytest.mark.parametrize("scale", [1e153, 1e160])
+@pytest.mark.parametrize("func", [kmeans, kmeans_plusplus])
+def test_too_large_float64(func: object, scale: float) -> None:
+    x = np.random.default_rng(0).normal(size=(500, 8)) * scale
+    with pytest.raises(ValueError, match="too large"):
+        func(x, 5, rng=np.random.default_rng(0))  # type: ignore[operator]
+
+
 # Benchmarks stay below BALL_MIN_K: ball scans are chosen per pass by measured time, which would make instruction counts vary.
 # n × d × k sized so each call takes about 5 to 60 ms natively on one thread;
 # overlapping clusters (spread 1), so every one of Lloyd’s passes moves rows.

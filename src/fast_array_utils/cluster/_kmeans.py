@@ -39,7 +39,10 @@ if TYPE_CHECKING:
 NORM_CHUNK = 2048  # rows per chunk of the norms/variance pass: small enough to stay in L2 for the chunk’s second pass
 
 
-def _validate(x: NDArray[np.number[Any]], k: int) -> NDArray[np.float32] | NDArray[np.float64]:
+NORM_MARGIN = 16  # (‖x‖ + ‖c‖)² ≤ 4 max(‖x‖², ‖c‖²), and 4 more for rounding allowances and sums of such terms
+
+
+def _validate(x: NDArray[np.number[Any]], k: int, n_local_trials: int | None) -> NDArray[np.float32] | NDArray[np.float64]:
     """C-contiguous float32 or float64 (other dtypes become float64); 1 ≤ k ≤ n."""
     x = np.ascontiguousarray(x)
     if x.dtype not in (np.float32, np.float64):
@@ -47,19 +50,41 @@ def _validate(x: NDArray[np.number[Any]], k: int) -> NDArray[np.float32] | NDArr
     if not 1 <= k <= x.shape[0]:
         msg = f"k={k} must be between 1 and the number of rows ({x.shape[0]})"
         raise ValueError(msg)
+    if n_local_trials is not None and n_local_trials < 1:
+        msg = f"n_local_trials={n_local_trials} must be at least 1"
+        raise ValueError(msg)
     return cast("NDArray[np.float32] | NDArray[np.float64]", x)
 
 
-def _check_finite(xnorm: NDArray[np.float64]) -> None:
-    if not np.isfinite(xnorm.max()):  # xnorm ≥ 0: NaN and inf propagate through max; also trips if squares overflow
-        msg = "x contains NaN or infinity"
+def _validate_init(init: NDArray[np.floating[Any]], k: int, d: int) -> NDArray[np.float64]:
+    """C-contiguous float64 copy of the initial centers."""
+    centers = np.array(init, dtype=np.float64, order="C")
+    if centers.shape != (k, d):
+        msg = f"init must have shape (k, d) = {(k, d)}, got {centers.shape}"
         raise ValueError(msg)
+    if not np.isfinite(centers).all():
+        msg = "init contains NaN or infinity"
+        raise ValueError(msg)
+    return centers
+
+
+def _fit_range(
+    x: NDArray[np.float32] | NDArray[np.float64], xnorm: NDArray[np.float64], centers: NDArray[np.float64] | None = None
+) -> NDArray[np.float32] | NDArray[np.float64]:
+    """Convert float32 data to float64 if squared distances could overflow float32, and reject what overflows float64."""
+    largest = float(xnorm.max())  # xnorm ≥ 0: NaN and inf propagate through max
+    if centers is not None:
+        with np.errstate(over="ignore"):
+            largest = max(largest, float((centers**2).sum(axis=1).max()))
+    if not largest * NORM_MARGIN * len(x) < np.finfo(np.float64).max:  # the inertia sums n squared distances; `not`: NaN
+        msg = "x or init contains NaN, infinity, or values too large for float64 squared distances"
+        raise ValueError(msg)
+    return x if largest * NORM_MARGIN < float(np.finfo(x.dtype).max) else x.astype(np.float64)
 
 
 def kmeans_plusplus_(x: NDArray[np.number[Any]], k: int, *, rng: np.random.Generator, n_local_trials: int | None) -> NDArray[np.float64]:
-    x = _validate(x, k)
-    _check_finite(_norms_var(x)[0])
-    return _plusplus(x, k, rng, n_local_trials)
+    x = _validate(x, k, n_local_trials)
+    return _plusplus(_fit_range(x, _norms_var(x)[0]), k, rng, n_local_trials)
 
 
 def kmeans_(
@@ -74,17 +99,17 @@ def kmeans_(
     seed_sample: int | None,
     max_moved: int,
 ) -> tuple[NDArray[np.int64], NDArray[np.float64], float, int]:
-    x = _validate(x, k)
+    x = _validate(x, k, n_local_trials)
     n, d = x.shape
+    if seed_sample is not None and seed_sample < k:
+        msg = f"seed_sample={seed_sample} must be at least k={k}"
+        raise ValueError(msg)
+    centers = None if init is None else _validate_init(init, k, d)
     xnorm, mean_var = _norms_var(x)
-    _check_finite(xnorm)
-    if init is not None:
-        centers = np.array(init, dtype=np.float64)
-    elif seed_sample is not None and seed_sample < n:
-        rows = np.sort(rng.choice(n, seed_sample, replace=False))
-        centers = _plusplus(x[rows], k, rng, n_local_trials)
-    else:
-        centers = _plusplus(x, k, rng, n_local_trials)
+    x = _fit_range(x, xnorm, centers)
+    if centers is None:
+        sample = x if seed_sample is None or seed_sample >= n else x[np.sort(rng.choice(n, seed_sample, replace=False))]
+        centers = _plusplus(sample, k, rng, n_local_trials)
     labels = np.full(n, -1, dtype=np.int64)
     use_ball = BALL_MIN_K <= k <= BALL_MAX_K and n >= BALL_MIN_ROWS * k
     finfo = np.finfo(x.dtype)
