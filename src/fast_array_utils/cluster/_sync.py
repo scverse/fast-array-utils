@@ -54,6 +54,15 @@ PREFETCH_MIN_BYTES = 16 << 20
 """...when x is larger than this (smaller x stays in cache; prefetching it only costs)"""
 
 
+_LLVM_PREFETCH = "llvm.prefetch.p0"
+"""llvm.prefetch, mangled for an address-space-0 pointer argument
+
+Spelled out because llvmlite has no API for it: numba exposes no prefetch,
+and llvmlite’s `ir.Module.declare_intrinsic` doesn’t know llvm.prefetch.
+Given the function type, it mangles the name for typed pointers (`p0i8`), a form LLVM ≥ 15 only accepts for compatibility.
+"""
+
+
 def _prefetch_distance(x: np.ndarray) -> int:
     return PREFETCH_ROWS if x.nbytes > PREFETCH_MIN_BYTES else 0
 
@@ -70,7 +79,7 @@ def _prefetch_row(typingctx: TypingContext, arr: types.Array, i: types.Integer) 
         ptr = cgutils.get_item_pointer(context, builder, aryty, ary, [args[1], context.get_constant(types.intp, 0)])
         i8p = ir.IntType(8).as_pointer()
         fn = cgutils.get_or_insert_function(
-            builder.module, ir.FunctionType(ir.VoidType(), [i8p, ir.IntType(32), ir.IntType(32), ir.IntType(32)]), "llvm.prefetch.p0"
+            builder.module, ir.FunctionType(ir.VoidType(), [i8p, ir.IntType(32), ir.IntType(32), ir.IntType(32)]), _LLVM_PREFETCH
         )
         rowbytes = builder.mul(
             builder.extract_value(ary.shape, 1), context.get_constant(types.intp, context.get_abi_sizeof(context.get_data_type(aryty.dtype)))
@@ -129,6 +138,10 @@ def _store_release(typingctx: TypingContext, arr: types.Array, i: types.Integer,
 
 
 _YIELD_SYMBOL = "SwitchToThread" if sys.platform == "win32" else "sched_yield"
+"""C function that yields the CPU, linked by symbol name
+
+numba has no yield; a ctypes/cffi function pointer would be baked into the code as an address, which breaks `cache=True`.
+"""
 
 
 SPIN_BEFORE_YIELD = 64

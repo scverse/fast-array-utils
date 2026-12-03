@@ -55,9 +55,17 @@ def _splat(builder: IRBuilder, val: Value, vt: ir.VectorType) -> Instruction:
     return builder.shuffle_vector(lane0, undef, ir.Constant(ir.VectorType(ir.IntType(32), vt.count), [0] * vt.count))
 
 
+_LLVM_FMA = "llvm.fma.v{lanes}{elt}"
+"""llvm.fma, mangled for a vector type: e.g. `llvm.fma.v16f32`
+
+Spelled out because llvmlite has no API for it:
+`ir.IRBuilder.fma` and `ir.Module.declare_intrinsic` only take scalars (`ir.VectorType` has no `intrinsic_name` to mangle).
+"""
+
+
 def _fma(builder: IRBuilder, vt: ir.VectorType) -> Function:
     """llvm.fma for vectors of type vt (correctly rounded on every ISA)."""
-    name = f"llvm.fma.v{vt.count}{'f32' if isinstance(vt.element, ir.FloatType) else 'f64'}"
+    name = _LLVM_FMA.format(lanes=vt.count, elt="f32" if isinstance(vt.element, ir.FloatType) else "f64")
     return cgutils.get_or_insert_function(builder.module, ir.FunctionType(vt, [vt, vt, vt]), name)
 
 
