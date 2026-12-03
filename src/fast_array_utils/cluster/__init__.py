@@ -34,7 +34,7 @@ class KMeansResult(NamedTuple):
 
 
 def kmeans_plusplus(x: NDArray[np.number[Any]], /, k: int, *, rng: np.random.Generator, n_local_trials: int | None = None) -> NDArray[np.float64]:
-    """Greedy k-means++ seeding, deterministic for any thread count.
+    r"""Greedy k-means++ seeding, deterministic for any thread count.
 
     Parameters
     ----------
@@ -47,7 +47,7 @@ def kmeans_plusplus(x: NDArray[np.number[Any]], /, k: int, *, rng: np.random.Gen
     rng
         Source of the random draws.
     n_local_trials
-        Candidates per step; default ``2 + int(ln k)``, as scikit-learn.
+        Candidates per step; default :math:`2 + \lfloor \ln k \rfloor`, as scikit-learn.
 
     Returns
     -------
@@ -80,7 +80,7 @@ def kmeans(
     seed_sample: int | None = None,
     max_moved: int = 0,
 ) -> KMeansResult:
-    """Exact Lloyd’s k-means from greedy k-means++ seeds.
+    r"""Exact Lloyd’s k-means from greedy k-means++ seeds.
 
     The labels are those of plain float64 Lloyd from the same seeds,
     and results don’t depend on the thread count or threading layer.
@@ -104,7 +104,7 @@ def kmeans(
     tol
         Stop once the squared center shift is at most ``tol`` times the mean feature variance (scikit-learn’s rule).
     n_local_trials
-        Seeding candidates per step; default ``2 + int(ln k)``, as scikit-learn.
+        Seeding candidates per step; default :math:`2 + \lfloor \ln k \rfloor`, as scikit-learn.
     seed_sample
         Seed on this many random rows only, at least k.
     max_moved
