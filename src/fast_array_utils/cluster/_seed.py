@@ -33,17 +33,32 @@ if TYPE_CHECKING:
 # Kernels take their arrays as positional arguments (one PLR0917 suppression per kernel, FBT001 for flags):
 # numba can’t inline calls with keyword-only arguments.
 
-CHUNK = 1 << 13  # rows per chunk of the grid-order counting sort; fixed, so the order doesn’t depend on threads
-SEED_CHUNK = 1 << 10  # max rows per chunk of the seeding sums; chunks depend only on n, so seeds don’t depend on threads
-SEED_CHUNKS_PER_N = 64  # aim for about n / this rows per chunk, so small n still gets many chunks
-SEED_COPY_BYTES = 128 << 20  # x up to this size gets a block-transposed copy, so seeding steps don’t transpose
-GRID_DIMS, GRID_BITS = 4, 3  # rows ordered by a grid key on the 4 highest-variance columns (8 levels each): nearby rows share blocks
-GRID_SAMPLE = 8192  # the grid’s column statistics come from about this many rows
-FIRST_STAGE = 4  # columns in the first stage of the candidate pass; later stages double
+CHUNK = 1 << 13
+"""rows per chunk of the grid-order counting sort; fixed, so the order doesn’t depend on threads"""
+SEED_CHUNK = 1 << 10
+"""max rows per chunk of the seeding sums; chunks depend only on n, so seeds don’t depend on threads"""
+SEED_CHUNKS_PER_N = 64
+"""aim for about n / this rows per chunk, so small n still gets many chunks"""
+SEED_COPY_BYTES = 128 << 20
+"""x up to this size gets a block-transposed copy, so seeding steps don’t transpose"""
+GRID_DIMS = 4
+"""rows ordered by a grid key on this many highest-variance columns: nearby rows share blocks"""
+GRID_BITS = 3
+"""bits per grid key column (8 levels each)"""
+GRID_SAMPLE = 8192
+"""the grid’s column statistics come from about this many rows"""
+FIRST_STAGE = 4
+"""columns in the first stage of the candidate pass; later stages double"""
 
 # `_seed`’s state slots, on separate cache lines
-_DONE, _PUBLISHED, _WINNER = 8, 16, 24  # chunks done over all steps, last published step, last step’s winning candidate
+_DONE = 8
+"""chunks done over all steps"""
+_PUBLISHED = 16
+"""last published step"""
+_WINNER = 24
+"""last step’s winning candidate"""
 STATE_SLOTS = 32
+"""number of state slots"""
 
 
 def _plusplus(x: np.ndarray, k: int, rng: np.random.Generator, n_local_trials: int | None) -> np.ndarray:

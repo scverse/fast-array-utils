@@ -17,23 +17,32 @@ if TYPE_CHECKING:
 # Kernels take their arrays as positional arguments (one PLR0917 suppression per kernel, FBT001 for flags):
 # numba can’t inline calls with keyword-only arguments.
 
-BALL_MIN_K, BALL_MAX_K = 256, 2048  # k range with ball scans (k×k center distances: ≤ 32 MB)
+BALL_MIN_K = 256
+"""smallest k with ball scans"""
+BALL_MAX_K = 2048
+"""largest k with ball scans (k×k center distances: ≤ 32 MB)"""
 
 
-# ball scans only while plain-pass bounds leave this fraction failing (high-dimensional data with many centers fails
-# far more often than well-separated blobs)
 BALL_FRACTION = 0.8
+"""ball scans only while plain-pass bounds leave this fraction failing
+
+(high-dimensional data with many centers fails far more often than well-separated blobs)
+"""
 
 
-BALL_MIN_ROWS = 8  # ...and only with this many failing rows per label on average: tiles take 16 rows
+BALL_MIN_ROWS = 8
+"""...and only with this many failing rows per label on average: tiles take 16 rows"""
 
 
-# ...and only while measured cheaper per failing row than the plain pass; the other kind is re-timed after this many
-# passes, then at doubling intervals while confirmed
 BALL_PROBE = 8
+"""...and only while measured cheaper per failing row than the plain pass
+
+The other kind is re-timed after this many passes, then at doubling intervals while confirmed.
+"""
 
 
-BALL_TILE_ROWS = 16  # rows per `_dot_tile_idx` call (8 float64 or float32 lanes, 2 vectors)
+BALL_TILE_ROWS = 16
+"""rows per `_dot_tile_idx` call (8 float64 or float32 lanes, 2 vectors)"""
 
 
 @numba.njit(inline="always", nogil=True, cache=True)
@@ -328,4 +337,5 @@ def _ball_offsets(lcnt: I64, lstart: I64, gsplit: I64) -> None:
     gsplit[ne] = k
 
 
-MOVED_RECOMPUTE = 4  # a chunk with more than 1/4 of its rows moved recomputes its sums; fewer are moved incrementally
+MOVED_RECOMPUTE = 4
+"""a chunk with more than 1/4 of its rows moved recomputes its sums; fewer are moved incrementally"""

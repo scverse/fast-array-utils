@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+import time
 from typing import TYPE_CHECKING
 
 import numba
@@ -22,9 +23,11 @@ if TYPE_CHECKING:
     from ._typing import I64
 
 
-LINE_SLOTS = 8  # int64 slots per 64-byte cache line: per-worker counters one line apart, so their atomics don’t contend
+LINE_SLOTS = 8
+"""int64 slots per 64-byte cache line: per-worker counters one line apart, so their atomics don’t contend"""
 
-WORKQUEUE_BIG_STEP = 50_000_000  # terms per step of a persistent region above which workqueue uses every thread
+WORKQUEUE_BIG_STEP = 50_000_000
+"""terms per step of a persistent region above which workqueue uses every thread"""
 
 
 def _workers(step_terms: int) -> int:
@@ -43,10 +46,12 @@ def _workers(step_terms: int) -> int:
     return max(1, n - 1) if layer == "workqueue" and step_terms < WORKQUEUE_BIG_STEP else n
 
 
-PREFETCH_ROWS = 16  # rows of x prefetched ahead in gathers by row index...
+PREFETCH_ROWS = 16
+"""rows of x prefetched ahead in gathers by row index..."""
 
 
-PREFETCH_MIN_BYTES = 16 << 20  # ...when x is larger than this (smaller x stays in cache; prefetching it only costs)
+PREFETCH_MIN_BYTES = 16 << 20
+"""...when x is larger than this (smaller x stays in cache; prefetching it only costs)"""
 
 
 def _prefetch_distance(x: np.ndarray) -> int:
@@ -126,7 +131,8 @@ def _store_release(typingctx: TypingContext, arr: types.Array, i: types.Integer,
 _YIELD_SYMBOL = "SwitchToThread" if sys.platform == "win32" else "sched_yield"
 
 
-SPIN_BEFORE_YIELD = 64  # spin-wait iterations before a waiting worker yields its CPU
+SPIN_BEFORE_YIELD = 64
+"""spin-wait iterations before a waiting worker yields its CPU"""
 
 
 @intrinsic
@@ -147,8 +153,8 @@ def _yield_cpu(typingctx: TypingContext) -> tuple[Signature, Callable[..., Value
     return types.void(), codegen
 
 
-# monotonic clock by symbol (cacheable): clock_gettime(CLOCK_MONOTONIC) on Linux (id 1) and macOS (id 6), else QPC ticks
-_CLOCK_SYMBOL, _CLOCK_ID = ("QueryPerformanceCounter", 0) if sys.platform == "win32" else ("clock_gettime", 6 if sys.platform == "darwin" else 1)
+_CLOCK_SYMBOL, _CLOCK_ID = ("QueryPerformanceCounter", 0) if sys.platform == "win32" else ("clock_gettime", time.CLOCK_MONOTONIC)
+"""monotonic clock by symbol (cacheable): clock_gettime(CLOCK_MONOTONIC) on Unix, else QPC ticks"""
 
 
 @intrinsic

@@ -23,25 +23,66 @@ if TYPE_CHECKING:
 # Kernels take their arrays as positional arguments (one PLR0917 suppression per kernel, FBT001 for flags):
 # numba can’t inline calls with keyword-only arguments.
 
-BALL_FROM_ITER = 2  # ball scans from the second pass with labels on (the first pass scans every row)
-SMALL_K = 64  # up to this many centers, rows failing the bound test go straight to the queued scan, without tightening
-SUM_BUDGET = 1 << 22  # max float64 entries of per-chunk center sums (32 MB)
-SEP_STALE = 0.05  # phase B skips the separations while the accumulated drift is ≤ this × the mean half-separation
-CENTER_ITEMS = 16  # centers per work item in the per-center phases (4 and 64 are slower: ticket cost vs balance)
-ROW_ITEMS = 4  # rows of the transposed centers per work item
-LABEL_GROUPS_PER_THREAD, CHUNK_GROUPS_PER_THREAD = 4, 2  # work items per thread of phase E, and of phases C2 and C3
+BALL_FROM_ITER = 2
+"""ball scans from the second pass with labels on (the first pass scans every row)"""
+SMALL_K = 64
+"""up to this many centers, rows failing the bound test go straight to the queued scan, without tightening"""
+SUM_BUDGET = 1 << 22
+"""max float64 entries of per-chunk center sums (32 MB)"""
+SEP_STALE = 0.05
+"""phase B skips the separations while the accumulated drift is ≤ this × the mean half-separation"""
+CENTER_ITEMS = 16
+"""centers per work item in the per-center phases (4 and 64 are slower: ticket cost vs balance)"""
+ROW_ITEMS = 4
+"""rows of the transposed centers per work item"""
+LABEL_GROUPS_PER_THREAD = 4
+"""work items per thread of phase E"""
+CHUNK_GROUPS_PER_THREAD = 2
+"""work items per thread of phases C2 and C3"""
 
 # phase kinds, in the order of one iteration; C2, E and C3 only with ball scans
-PH_TRANSPOSE, PH_SEPARATIONS, PH_BOUNDS, PH_UPDATE = 0, 1, 2, 3  # A, B, C, D
-PH_SCATTER, PH_BALL_SCAN, PH_BALL_SUMS = 4, 5, 6  # C2: failing rows into label order, E: ball scans, C3: their chunk sums
+PH_TRANSPOSE = 0
+"""phase A"""
+PH_SEPARATIONS = 1
+"""phase B"""
+PH_BOUNDS = 2
+"""phase C"""
+PH_UPDATE = 3
+"""phase D"""
+PH_SCATTER = 4
+"""phase C2: failing rows into label order"""
+PH_BALL_SCAN = 5
+"""phase E: ball scans"""
+PH_BALL_SUMS = 6
+"""phase C3: the ball scans’ chunk sums"""
 
 # `_hamerly`’s istate slots; counters and flags on separate cache lines, so spinning threads don’t slow the atomics
-_TICKET, _DONE, _PHASE, _STOP = 0, 8, 16, 17  # next ticket, items done, published phase, stop flag
-_ITER, _FINAL = 24, 25  # iterations so far, 1 once this is the last iteration
-_KEEP_SEP = 26  # 1 if the next phase B keeps the drift-adjusted separations instead of recomputing them
-_BALL, _CD_OK = 27, 28  # 1 if this pass hands its failing rows to the ball scans; 1 if cd holds the last full separations
-_T0, _RUN, _PREV = 29, 30, 31  # clock at the start of this bound pass; passes in a row of this kind; previous kind
+_TICKET = 0
+"""next ticket"""
+_DONE = 8
+"""items done"""
+_PHASE = 16
+"""published phase"""
+_STOP = 17
+"""stop flag"""
+_ITER = 24
+"""iterations so far"""
+_FINAL = 25
+"""1 once this is the last iteration"""
+_KEEP_SEP = 26
+"""1 if the next phase B keeps the drift-adjusted separations instead of recomputing them"""
+_BALL = 27
+"""1 if this pass hands its failing rows to the ball scans"""
+_CD_OK = 28
+"""1 if cd holds the last full separations"""
+_T0 = 29
+"""clock at the start of this bound pass"""
+_RUN = 30
+"""passes in a row of this kind"""
+_PREV = 31
+"""previous kind"""
 ISTATE_SLOTS = 32
+"""number of istate slots"""
 
 
 def _hamerly_bounds(n: int, k: int, d: int) -> np.ndarray:

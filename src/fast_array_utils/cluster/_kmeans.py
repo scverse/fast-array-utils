@@ -36,10 +36,12 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
 
-NORM_CHUNK = 2048  # rows per chunk of the norms/variance pass: small enough to stay in L2 for the chunk’s second pass
+NORM_CHUNK = 2048
+"""rows per chunk of the norms/variance pass: small enough to stay in L2 for the chunk’s second pass"""
 
 
-NORM_MARGIN = 16  # (‖x‖ + ‖c‖)² ≤ 4 max(‖x‖², ‖c‖²), and 4 more for rounding allowances and sums of such terms
+NORM_MARGIN = 16
+"""(‖x‖ + ‖c‖)² ≤ 4 max(‖x‖², ‖c‖²), and 4 more for rounding allowances and sums of such terms"""
 
 
 def _validate(x: NDArray[np.number[Any]], k: int, n_local_trials: int | None) -> NDArray[np.float32] | NDArray[np.float64]:

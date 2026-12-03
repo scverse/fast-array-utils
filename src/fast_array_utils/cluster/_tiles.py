@@ -39,7 +39,8 @@ def _dot_allowance(cn: float, unit: float, tiny: float, d: int) -> tuple[float, 
 # Kernels take their arrays as positional arguments (one PLR0917 suppression per kernel, FBT001 for flags):
 # numba can’t inline calls with keyword-only arguments.
 
-SEED_ROWS = 64  # rows per transposed block in the candidate pass; ≤ 32 gets unrolled into scalar code
+SEED_ROWS = 64
+"""rows per transposed block in the candidate pass; ≤ 32 gets unrolled into scalar code"""
 
 
 def _vptr(builder: IRBuilder, base: Value, off: Value, vt: ir.VectorType) -> Instruction:
@@ -60,7 +61,8 @@ def _fma(builder: IRBuilder, vt: ir.VectorType) -> Function:
     return cgutils.get_or_insert_function(builder.module, ir.FunctionType(vt, [vt, vt, vt]), name)
 
 
-SEED_LANES = 16  # vector lanes of the seeding tiles
+SEED_LANES = 16
+"""vector lanes of the seeding tiles"""
 
 
 def _make_seed_tile(nq: int, rows: int) -> Callable[..., object]:
@@ -163,7 +165,8 @@ def _score(src: FArr, blk: int, cand: FArr, lq: I64, nl: int, dv: FArr, j0: int,
         _seed_tile1(src, blk, cand, lq, t, dv, 0, j0, j1)
 
 
-SAFETY = 1e-5  # relative margin on every bound test, so float rounding can never skip a needed scan
+SAFETY = 1e-5
+"""relative margin on every bound test, so float rounding can never skip a needed scan"""
 
 
 def _dot_tile_body(  # noqa: PLR0917
@@ -322,10 +325,15 @@ def _transpose8(  # noqa: PLR0917
     return sig, codegen
 
 
-TILE_CENTERS = 4  # centers per `_dot_tile` call
-TILE_ROWS_F32, TILE_ROWS_F64 = 32, 16  # rows per `_dot_tile` call: 2 vectors of 16 float32 or 8 float64 lanes
+TILE_CENTERS = 4
+"""centers per `_dot_tile` call"""
+TILE_ROWS_F32 = 32
+"""float32 rows per `_dot_tile` call: 2 vectors of 16 lanes"""
+TILE_ROWS_F64 = 16
+"""float64 rows per `_dot_tile` call: 2 vectors of 8 lanes"""
 F32_BYTES = 4
-TRANSPOSE_W = 8  # rows and columns per `_transpose8` call
+TRANSPOSE_W = 8
+"""rows and columns per `_transpose8` call"""
 
 
 @numba.njit(inline="always", nogil=True, cache=True)
