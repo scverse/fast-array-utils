@@ -84,16 +84,16 @@ def _fit_range(
     return x if largest * NORM_MARGIN < float(np.finfo(x.dtype).max) else x.astype(np.float64)
 
 
-def kmeans_plusplus_(x: NDArray[np.number[Any]], k: int, *, rng: np.random.Generator, n_local_trials: int | None) -> NDArray[np.float64]:
+def kmeans_plusplus_(x: NDArray[np.number[Any]], k: int, *, rng: np.random.Generator | int | None, n_local_trials: int | None) -> NDArray[np.float64]:
     x = _validate(x, k, n_local_trials)
-    return _plusplus(_fit_range(x, _norms_var(x)[0]), k, rng, n_local_trials)
+    return _plusplus(_fit_range(x, _norms_var(x)[0]), k, np.random.default_rng(rng), n_local_trials)
 
 
 def kmeans_(
     x: NDArray[np.number[Any]],
     k: int,
     *,
-    rng: np.random.Generator,
+    rng: np.random.Generator | int | None,
     init: NDArray[np.floating[Any]] | None,
     max_iter: int,
     tol: float,
@@ -110,6 +110,7 @@ def kmeans_(
     xnorm, mean_var = _norms_var(x)
     x = _fit_range(x, xnorm, centers)
     if centers is None:
+        rng = np.random.default_rng(rng)
         sample = x if seed_sample is None or seed_sample >= n else x[np.sort(rng.choice(n, seed_sample, replace=False))]
         centers = _plusplus(sample, k, rng, n_local_trials)
     labels = np.full(n, -1, dtype=np.int64)

@@ -131,6 +131,14 @@ def test_seed_sample_and_max_iter() -> None:
     assert res.labels.max() < 40
 
 
+def test_rng_accepts_seed_and_none() -> None:
+    x = _data(2000, 5, 8, seed=3)
+    seeded = kmeans(x, 8, rng=7)
+    np.testing.assert_array_equal(seeded.labels, kmeans(x, 8, rng=np.random.default_rng(7)).labels)
+    np.testing.assert_array_equal(kmeans_plusplus(x, 8, rng=7), kmeans_plusplus(x, 8, rng=np.random.default_rng(7)))
+    assert kmeans(x, 8).labels.shape == (len(x),)
+
+
 def test_integer_input_becomes_float64() -> None:
     x = (_data(2000, 5, 4, seed=9) * 10).astype(np.int64)
     a = kmeans(x, 4, rng=np.random.default_rng(0))

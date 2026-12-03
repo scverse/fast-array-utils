@@ -33,7 +33,9 @@ class KMeansResult(NamedTuple):
     """Lloyd iterations run."""
 
 
-def kmeans_plusplus(x: NDArray[np.number[Any]], /, k: int, *, rng: np.random.Generator, n_local_trials: int | None = None) -> NDArray[np.float64]:
+def kmeans_plusplus(
+    x: NDArray[np.number[Any]], /, k: int, *, rng: np.random.Generator | int | None = None, n_local_trials: int | None = None
+) -> NDArray[np.float64]:
     r"""Greedy k-means++ seeding, deterministic for any thread count.
 
     Parameters
@@ -45,7 +47,8 @@ def kmeans_plusplus(x: NDArray[np.number[Any]], /, k: int, *, rng: np.random.Gen
     k
         Number of centers, 1 ≤ k ≤ n.
     rng
-        Source of the random draws.
+        Seed or generator for the random draws, passed to :func:`numpy.random.default_rng`.
+        ``None`` draws fresh entropy, so pass a seed for reproducible centers.
     n_local_trials
         Candidates per step; default :math:`2 + \lfloor \ln k \rfloor`, as scikit-learn.
 
@@ -72,7 +75,7 @@ def kmeans(
     /,
     k: int,
     *,
-    rng: np.random.Generator,
+    rng: np.random.Generator | int | None = None,
     init: NDArray[np.floating[Any]] | None = None,
     max_iter: int = 300,
     tol: float = 1e-4,
@@ -96,7 +99,8 @@ def kmeans(
     k
         Number of clusters, 1 ≤ k ≤ n.
     rng
-        Source of the random draws for seeding.
+        Seed or generator for the random draws of the seeding, passed to :func:`numpy.random.default_rng`.
+        ``None`` draws fresh entropy, so pass a seed for reproducible results.
     init
         Initial centers, shape (k, d), finite; seeding is skipped.
     max_iter
