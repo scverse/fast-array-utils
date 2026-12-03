@@ -95,7 +95,7 @@ def _prefetch_row(typingctx: TypingContext, arr: types.Array, i: types.Integer) 
 
 
 @intrinsic
-def _fetch_add(typingctx: TypingContext, arr: types.Array, i: types.Integer) -> tuple[Signature, Callable[..., Value]]:
+def _fetch_add_(typingctx: TypingContext, arr: types.Array, i: types.Integer) -> tuple[Signature, Callable[..., Value]]:
     """Atomically arr[i] += 1, returning the old value (sequentially consistent)."""
     del typingctx, i
     sig = types.int64(arr, types.intp)
@@ -109,7 +109,7 @@ def _fetch_add(typingctx: TypingContext, arr: types.Array, i: types.Integer) -> 
 
 
 @intrinsic
-def _load_acquire(typingctx: TypingContext, arr: types.Array, i: types.Integer) -> tuple[Signature, Callable[..., Value]]:
+def _load_acquire_(typingctx: TypingContext, arr: types.Array, i: types.Integer) -> tuple[Signature, Callable[..., Value]]:
     """arr[i], loaded with acquire ordering: writes published before the matching release store are visible after it."""
     del typingctx, i
     sig = types.int64(arr, types.intp)
@@ -171,7 +171,7 @@ _CLOCK_SYMBOL, _CLOCK_ID = ("QueryPerformanceCounter", 0) if sys.platform == "wi
 
 
 @intrinsic
-def _clock_ticks(typingctx: TypingContext) -> tuple[Signature, Callable[..., Value]]:
+def _clock_ticks_(typingctx: TypingContext) -> tuple[Signature, Callable[..., Value]]:
     """Read a monotonic clock (ns; QueryPerformanceCounter ticks on Windows); only differences of readings are used.
 
     The ball scans are chosen per pass by measured cost; results don't depend on the choice.
@@ -198,7 +198,7 @@ def _clock_ticks(typingctx: TypingContext) -> tuple[Signature, Callable[..., Val
 
 
 @intrinsic
-def _cas(typingctx: TypingContext, arr: types.Array, i: types.Integer, expected: types.Integer, new: types.Integer) -> tuple[Signature, Callable[..., Value]]:
+def _cas_(typingctx: TypingContext, arr: types.Array, i: types.Integer, expected: types.Integer, new: types.Integer) -> tuple[Signature, Callable[..., Value]]:
     """Atomically arr[i] = new if arr[i] == expected; returns the old value (sequentially consistent)."""
     del typingctx, i, expected, new
     sig = types.int64(arr, types.intp, types.int64, types.int64)
@@ -209,6 +209,17 @@ def _cas(typingctx: TypingContext, arr: types.Array, i: types.Integer, expected:
         return builder.extract_value(builder.cmpxchg(ptr, args[2], args[3], "seq_cst", "seq_cst"), 0)
 
     return sig, codegen
+
+
+if TYPE_CHECKING:  # numba types an intrinsic’s result at compile time: declare what nopython callers get
+
+    def _fetch_add(arr: I64, i: int, /) -> int: ...
+    def _load_acquire(arr: I64, i: int, /) -> int: ...
+    def _clock_ticks() -> int: ...
+    def _cas(arr: I64, i: int, expected: int, new: int, /) -> int: ...
+
+else:
+    _fetch_add, _load_acquire, _clock_ticks, _cas = _fetch_add_, _load_acquire_, _clock_ticks_, _cas_
 
 
 @numba.njit(inline="always", nogil=True, cache=True)
@@ -222,10 +233,10 @@ def _claim_range(rcnt: I64, v: int, st: int, nb: int, nr: int) -> int:
     n = hi - lo
     if n == 0:
         return -1
-    c: int = _load_acquire(rcnt, LINE_SLOTS * v)
+    c = _load_acquire(rcnt, LINE_SLOTS * v)
     lim = (st + 1) * n
     while c < lim:
-        old: int = _cas(rcnt, LINE_SLOTS * v, c, c + 1)
+        old = _cas(rcnt, LINE_SLOTS * v, c, c + 1)
         if old == c:
             return lo + c - st * n
         c = old

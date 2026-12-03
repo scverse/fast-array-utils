@@ -71,7 +71,7 @@ type _Codegen = Callable[..., NativeValue | Value]
 def intrinsic(
     func: Callable[Concatenate[TypingContext, ...], tuple[Signature, _Codegen]],
     /,
-) -> Callable[..., typing.Any]: ...
+) -> Callable[..., object]: ...
 @typing.overload
 def intrinsic(
     *,
@@ -79,7 +79,7 @@ def intrinsic(
     **kwargs: object,
 ) -> Callable[
     [Callable[Concatenate[TypingContext, ...], tuple[Signature, _Codegen]]],
-    Callable[..., typing.Any],
+    Callable[..., object],
 ]: ...
 def make_attribute_wrapper(typeclass: type[Type], struct_attr: str, python_attr: str) -> None: ...
 def overload[F: Callable[..., object]](f: Callable[..., object]) -> Callable[[F], F]: ...

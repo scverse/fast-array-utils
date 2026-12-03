@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 # pyright: reportIncompatibleMethodOverride=false
 from collections.abc import Callable, Sequence
-from typing import Any, Literal, Never, override
+from typing import Literal, Never, override
 
 import cupy
 import cupyx.scipy.sparse
@@ -13,7 +13,7 @@ from ..utils import SerializableLock
 
 type _Chunks = tuple[int, ...] | tuple[tuple[int, ...], ...]
 type _Array = (
-    NDArray[Any]
+    NDArray[np.generic]
     | scipy.sparse.csr_array
     | scipy.sparse.csc_array
     | scipy.sparse.csr_matrix
@@ -34,7 +34,7 @@ class Array:
     # array methods and attrs
     ndim: int
     shape: tuple[int, ...]
-    dtype: np.dtype[Any]
+    dtype: np.dtype[np.generic]
     @override
     def __eq__(self, value: object, /) -> Array: ...  # type: ignore[override]
     def __getitem__(self, index: object) -> Array: ...
@@ -72,7 +72,7 @@ class Array:
         drop_axis: Sequence[int] | int | None = None,
         new_axis: Sequence[int] | int | None = None,
         enforce_ndim: bool = False,
-        meta: _Array | None = None,
+        meta: _Array | np.generic | None = None,
         **kwargs: object,
     ) -> Array: ...
 

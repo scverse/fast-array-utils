@@ -12,7 +12,7 @@ from ._typing import DtypeOps
 
 
 if TYPE_CHECKING:
-    from typing import Any, Literal
+    from typing import Literal
 
     from numpy.typing import DTypeLike, NDArray
 
@@ -49,7 +49,7 @@ def _dask_inner(x: types.DaskArray, op: Ops, /, *, axis: Literal[0, 1] | None, d
     ):
         return rv
 
-    def to_scalar(a: types.CupyArray | NDArray[Any]) -> np.number[Any]:
+    def to_scalar(a: types.CupyArray | NDArray[np.generic]) -> np.number:
         if isinstance(a, types.CupyArray):
             a = a.get()
         return a.reshape(())[()]  # type: ignore[return-value]
@@ -66,7 +66,7 @@ def _dask_block(
     dtype: DTypeLike | None = None,
     keepdims: bool = False,
     computing_meta: bool = False,
-) -> NDArray[Any] | types.CupyArray:
+) -> NDArray[np.generic] | types.CupyArray:
     from . import max, min, sum
 
     if computing_meta:  # dask.blockwise doesn’t allow to pass `meta` in, and reductions below don’t handle a 0d matrix
@@ -77,7 +77,7 @@ def _dask_block(
     axis = _normalize_axis(axis, a.ndim)
     rv = fns[op](a, axis=axis, keep_cupy_as_array=True, **_dtype_kw(dtype, op))  # type: ignore[call-overload]
     shape = _get_shape(rv, axis=axis, keepdims=keepdims)
-    return cast("NDArray[Any] | types.CupyArray", rv.reshape(shape))
+    return cast("NDArray[np.generic] | types.CupyArray", rv.reshape(shape))
 
 
 def _normalize_axis(axis: ComplexAxis, ndim: int) -> Literal[0, 1] | None:
@@ -96,7 +96,7 @@ def _normalize_axis(axis: ComplexAxis, ndim: int) -> Literal[0, 1] | None:
     return axis
 
 
-def _get_shape(a: NDArray[Any] | np.number[Any] | types.CupyArray, *, axis: Literal[0, 1] | None, keepdims: bool) -> tuple[int] | tuple[int, int]:
+def _get_shape(a: NDArray[np.generic] | np.number | types.CupyArray, *, axis: Literal[0, 1] | None, keepdims: bool) -> tuple[int] | tuple[int, int]:
     """Get the output shape of an axis-flattening operation."""
     match keepdims, a.ndim:
         case False, 0:

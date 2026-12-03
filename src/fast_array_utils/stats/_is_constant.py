@@ -12,14 +12,14 @@ from ..numba import njit
 
 
 if TYPE_CHECKING:
-    from typing import Any, Literal
+    from typing import Literal
 
     from numpy.typing import NDArray
 
 
 @singledispatch
 def is_constant_(
-    a: NDArray[Any] | types.CSBase | types.CupyArray | types.DaskArray | types.HasArrayNamespace,
+    a: NDArray[np.generic] | types.CSBase | types.CupyArray | types.DaskArray | types.HasArrayNamespace,
     /,
     *,
     axis: Literal[0, 1] | None = None,
@@ -28,7 +28,7 @@ def is_constant_(
 
 
 @is_constant_.register(np.ndarray | types.CupyArray | types.HasArrayNamespace)
-def _is_constant_ndarray(a: NDArray[Any] | types.CupyArray, /, *, axis: Literal[0, 1] | None = None) -> bool | NDArray[np.bool] | types.CupyArray:
+def _is_constant_ndarray(a: NDArray[np.generic] | types.CupyArray, /, *, axis: Literal[0, 1] | None = None) -> bool | NDArray[np.bool] | types.CupyArray:
     # Should eventually support nd, not now.
     match axis:
         case None:
@@ -39,7 +39,7 @@ def _is_constant_ndarray(a: NDArray[Any] | types.CupyArray, /, *, axis: Literal[
             return _is_constant_rows(a)
 
 
-def _is_constant_rows(a: NDArray[Any] | types.CupyArray) -> NDArray[np.bool] | types.CupyArray:
+def _is_constant_rows(a: NDArray[np.generic] | types.CupyArray) -> NDArray[np.bool] | types.CupyArray:
     # broadcasts without needing np.broadcast_to
     return (a == a[:, 0:1]).all(axis=1)
 

@@ -3,17 +3,25 @@
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Sequence
 
+import numpy as np
 from numpy.typing import NDArray
 
 from . import types
 
 
-__all__ = ["CpuArray", "DiskArray", "GpuArray"]
+__all__ = ["CpuArray", "DiskArray", "GpuArray", "RNGLike", "SeedLike"]
 
 
-type CpuArray = NDArray[Any] | types.CSBase
+type SeedLike = int | np.integer | Sequence[int] | np.random.SeedSequence
+"""Seeds accepted by :func:`numpy.random.default_rng` (`SPEC 7 <https://scientific-python.org/specs/spec-0007/>`__)."""
+
+type RNGLike = np.random.Generator | np.random.BitGenerator
+"""Random number generators accepted by :func:`numpy.random.default_rng` (`SPEC 7 <https://scientific-python.org/specs/spec-0007/>`__)."""
+
+
+type CpuArray = NDArray[np.generic] | types.CSBase
 """Arrays and matrices stored in CPU memory."""
 
 type GpuArray = types.CupyArray | types.CupyCSMatrix

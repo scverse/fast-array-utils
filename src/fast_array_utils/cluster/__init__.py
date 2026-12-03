@@ -11,10 +11,10 @@ from typing import TYPE_CHECKING, NamedTuple
 
 
 if TYPE_CHECKING:
-    from typing import Any
-
     import numpy as np
     from numpy.typing import NDArray
+
+    from fast_array_utils.typing import RNGLike, SeedLike
 
 
 __all__ = ["KMeansResult", "kmeans", "kmeans_plusplus"]
@@ -33,9 +33,7 @@ class KMeansResult(NamedTuple):
     """Lloyd iterations run."""
 
 
-def kmeans_plusplus(
-    x: NDArray[np.number[Any]], /, k: int, *, rng: np.random.Generator | int | None = None, n_local_trials: int | None = None
-) -> NDArray[np.float64]:
+def kmeans_plusplus(x: NDArray[np.number], /, k: int, *, rng: RNGLike | SeedLike | None = None, n_local_trials: int | None = None) -> NDArray[np.float64]:
     r"""Greedy k-means++ seeding, deterministic for any thread count.
 
     Parameters
@@ -71,12 +69,12 @@ def kmeans_plusplus(
 
 
 def kmeans(
-    x: NDArray[np.number[Any]],
+    x: NDArray[np.number],
     /,
     k: int,
     *,
-    rng: np.random.Generator | int | None = None,
-    init: NDArray[np.floating[Any]] | None = None,
+    rng: RNGLike | SeedLike | None = None,
+    init: NDArray[np.floating] | None = None,
     max_iter: int = 300,
     tol: float = 1e-4,
     n_local_trials: int | None = None,

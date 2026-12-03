@@ -11,8 +11,6 @@ from ..typing import CpuArray, DiskArray, GpuArray
 
 
 if TYPE_CHECKING:
-    from typing import Any
-
     from numpy.typing import DTypeLike, NDArray
 
 
@@ -34,7 +32,7 @@ class StatFunNoDtype(Protocol):
         *,
         axis: Literal[0, 1] | None = None,
         keep_cupy_as_array: bool = False,
-    ) -> NDArray[Any] | types.CupyArray | np.number[Any] | types.DaskArray | types.HasArrayNamespace: ...
+    ) -> NDArray[np.generic] | types.CupyArray | np.number | types.DaskArray | types.HasArrayNamespace: ...
 
 
 class StatFunDtype(Protocol):
@@ -48,7 +46,7 @@ class StatFunDtype(Protocol):
         axis: Literal[0, 1] | None = None,
         dtype: DTypeLike | None = None,
         keep_cupy_as_array: bool = False,
-    ) -> NDArray[Any] | types.CupyArray | np.number[Any] | types.DaskArray | types.HasArrayNamespace: ...
+    ) -> NDArray[np.generic] | types.CupyArray | np.number | types.DaskArray | types.HasArrayNamespace: ...
 
 
 NoDtypeOps = Literal["max", "min"]

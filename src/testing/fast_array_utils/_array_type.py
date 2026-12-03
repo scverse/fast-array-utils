@@ -17,10 +17,11 @@ from fast_array_utils.conv import to_dense
 
 
 if TYPE_CHECKING:
-    from typing import Any, Literal, Protocol
+    from typing import Literal, Protocol
 
     import h5py
     from numpy.typing import ArrayLike, DTypeLike, NDArray
+    from zarr.core.metadata import ArrayV2Metadata, ArrayV3Metadata
 
     from fast_array_utils.typing import CpuArray, DiskArray, GpuArray
 
@@ -150,7 +151,7 @@ class ArrayType[Arr: ExtendedArray = Array, Inner: ArrayType[InnerArray, None] |
         dtype: _DTypeLikeNum | None = None,
         gen: np.random.Generator | None = None,
         # sparse only
-        density: float | np.floating[Any] = 0.01,
+        density: float | np.floating = 0.01,
     ) -> Arr:
         """Create a random array."""
         gen = np.random.default_rng(gen)
@@ -217,7 +218,7 @@ class ArrayType[Arr: ExtendedArray = Array, Inner: ArrayType[InnerArray, None] |
         return fn(x, dtype=dtype)
 
     @staticmethod
-    def _to_numpy_array(x: ArrayLike | Array, /, *, dtype: DTypeLike | None = None) -> NDArray[np.number[Any]]:
+    def _to_numpy_array(x: ArrayLike | Array, /, *, dtype: DTypeLike | None = None) -> NDArray[np.generic]:
         """Convert to a numpy array."""
         x = to_dense(x, to_cpu_memory=True)  # type: ignore[arg-type]  # doesn’t officially handle ArrayLike
         return x if dtype is None else x.astype(dtype)
@@ -247,7 +248,7 @@ class ArrayType[Arr: ExtendedArray = Array, Inner: ArrayType[InnerArray, None] |
         return ctx.hdf5_file.create_dataset("data", arr.shape, arr.dtype, data=arr)
 
     @classmethod
-    def _to_zarr_array(cls, x: ArrayLike | Array, /, *, dtype: DTypeLike | None = None) -> types.ZarrArray[Any]:
+    def _to_zarr_array(cls, x: ArrayLike | Array, /, *, dtype: DTypeLike | None = None) -> types.ZarrArray[ArrayV2Metadata] | types.ZarrArray[ArrayV3Metadata]:
         """Convert to a zarr array."""
         import zarr
 
@@ -279,7 +280,7 @@ class ArrayType[Arr: ExtendedArray = Array, Inner: ArrayType[InnerArray, None] |
         else:
             raise NotImplementedError
 
-        cls = cast("type[types.csr_array[Any, tuple[int, int]] | types.csc_array]", csr_array if self.cls is types.CSRDataset else csc_array)
+        cls = cast("type[types.csr_array | types.csc_array]", csr_array if self.cls is types.CSRDataset else csc_array)
         x_sparse = self._to_scipy_sparse(x, dtype=dtype, cls=cls)
         anndata.io.write_elem(grp, "/mtx", x_sparse)
         return anndata.io.sparse_dataset(cast("types.H5Group | types.ZarrGroup", grp["mtx"]))
@@ -350,7 +351,7 @@ def random_array(
 def random_mat(
     shape: tuple[int, int],
     *,
-    density: float | np.floating[Any] = 0.01,
+    density: float | np.floating = 0.01,
     format: Literal["csr", "csc"] = "csr",  # noqa: A002
     dtype: _DTypeLikeNum | None = None,
     container: Literal["array", "matrix"] = "array",

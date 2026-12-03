@@ -31,9 +31,9 @@ from ._sync import _prefetch_distance, _workers
 
 
 if TYPE_CHECKING:
-    from typing import Any
-
     from numpy.typing import NDArray
+
+    from fast_array_utils.typing import RNGLike, SeedLike
 
 
 NORM_CHUNK = 2048
@@ -44,7 +44,7 @@ NORM_MARGIN = 16
 """(‖x‖ + ‖c‖)² ≤ 4 max(‖x‖², ‖c‖²), and 4 more for rounding allowances and sums of such terms"""
 
 
-def _validate(x: NDArray[np.number[Any]], k: int, n_local_trials: int | None) -> NDArray[np.float32] | NDArray[np.float64]:
+def _validate(x: NDArray[np.number], k: int, n_local_trials: int | None) -> NDArray[np.float32] | NDArray[np.float64]:
     """C-contiguous float32 or float64 (other dtypes become float64); 1 ≤ k ≤ n."""
     x = np.ascontiguousarray(x)
     if x.dtype not in (np.float32, np.float64):
@@ -58,7 +58,7 @@ def _validate(x: NDArray[np.number[Any]], k: int, n_local_trials: int | None) ->
     return cast("NDArray[np.float32] | NDArray[np.float64]", x)
 
 
-def _validate_init(init: NDArray[np.floating[Any]], k: int, d: int) -> NDArray[np.float64]:
+def _validate_init(init: NDArray[np.floating], k: int, d: int) -> NDArray[np.float64]:
     """C-contiguous float64 copy of the initial centers."""
     centers = np.array(init, dtype=np.float64, order="C")
     if centers.shape != (k, d):
@@ -84,17 +84,17 @@ def _fit_range(
     return x if largest * NORM_MARGIN < float(np.finfo(x.dtype).max) else x.astype(np.float64)
 
 
-def kmeans_plusplus_(x: NDArray[np.number[Any]], k: int, *, rng: np.random.Generator | int | None, n_local_trials: int | None) -> NDArray[np.float64]:
+def kmeans_plusplus_(x: NDArray[np.number], k: int, *, rng: RNGLike | SeedLike | None, n_local_trials: int | None) -> NDArray[np.float64]:
     x = _validate(x, k, n_local_trials)
     return _plusplus(_fit_range(x, _norms_var(x)[0]), k, np.random.default_rng(rng), n_local_trials)
 
 
 def kmeans_(
-    x: NDArray[np.number[Any]],
+    x: NDArray[np.number],
     k: int,
     *,
-    rng: np.random.Generator | int | None,
-    init: NDArray[np.floating[Any]] | None,
+    rng: RNGLike | SeedLike | None,
+    init: NDArray[np.floating] | None,
     max_iter: int,
     tol: float,
     n_local_trials: int | None,

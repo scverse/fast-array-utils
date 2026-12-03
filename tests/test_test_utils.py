@@ -13,8 +13,6 @@ from testing.fast_array_utils.pytest import array_type
 
 
 if TYPE_CHECKING:
-    from typing import Any
-
     from numpy.typing import DTypeLike, NDArray
 
     from testing.fast_array_utils import Array, ArrayType
@@ -51,7 +49,7 @@ def test_conv_other(array_type: ArrayType, other_array_type: ArrayType) -> None:
 
 @pytest.mark.array_type(skip=Flags.Dask | Flags.Disk | Flags.Gpu)
 def test_conv_extra(
-    array_type: ArrayType[NDArray[np.number[Any]] | types.CSBase],
+    array_type: ArrayType[NDArray[np.number] | types.CSBase],
     coo_matrix_type: ArrayType[types.COOBase | types.CupyCOOMatrix],
 ) -> None:
     src_arr = array_type(np.arange(12).reshape(3, 4), dtype=np.float32)
