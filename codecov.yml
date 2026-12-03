@@ -1,0 +1,7 @@
+# Report once all CPU test jobs have uploaded (GPU-CI adds one more with the `run-gpu-ci` label),
+# so partial coverage from the jobs that finish first doesn't show up as a failure.
+codecov:
+  notify:
+    after_n_builds: 6
+comment:
+  after_n_builds: 6
