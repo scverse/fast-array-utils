@@ -9,8 +9,9 @@ from ._to_dense import to_dense_
 
 
 if TYPE_CHECKING:
-    from typing import Any, Literal
+    from typing import Literal
 
+    import numpy as np
     from numpy.typing import NDArray
 
     from .. import types
@@ -23,25 +24,25 @@ __all__ = ["to_dense"]
 @overload
 def to_dense(
     x: CpuArray | DiskArray | types.sparray | types.spmatrix | types.CSDataset, /, *, order: Literal["K", "A", "C", "F"] = "K", to_cpu_memory: bool = False
-) -> NDArray[Any]: ...
+) -> NDArray[np.generic]: ...
 
 
 @overload
 def to_dense(x: types.DaskArray, /, *, order: Literal["K", "A", "C", "F"] = "K", to_cpu_memory: Literal[False] = False) -> types.DaskArray: ...
 @overload
-def to_dense(x: types.DaskArray, /, *, order: Literal["K", "A", "C", "F"] = "K", to_cpu_memory: Literal[True]) -> NDArray[Any]: ...
+def to_dense(x: types.DaskArray, /, *, order: Literal["K", "A", "C", "F"] = "K", to_cpu_memory: Literal[True]) -> NDArray[np.generic]: ...
 
 
 @overload
 def to_dense(x: GpuArray | types.CupySpMatrix, /, *, order: Literal["K", "A", "C", "F"] = "K", to_cpu_memory: Literal[False] = False) -> types.CupyArray: ...
 @overload
-def to_dense(x: GpuArray | types.CupySpMatrix, /, *, order: Literal["K", "A", "C", "F"] = "K", to_cpu_memory: Literal[True]) -> NDArray[Any]: ...
+def to_dense(x: GpuArray | types.CupySpMatrix, /, *, order: Literal["K", "A", "C", "F"] = "K", to_cpu_memory: Literal[True]) -> NDArray[np.generic]: ...
 
 
 @overload
 def to_dense[A: types.HasArrayNamespace](x: A, /, *, order: Literal["K", "A", "C", "F"] = "K", to_cpu_memory: Literal[False] = False) -> A: ...
 @overload
-def to_dense[A: types.HasArrayNamespace](x: A, /, *, order: Literal["K", "A", "C", "F"] = "K", to_cpu_memory: Literal[True]) -> NDArray[Any]: ...
+def to_dense[A: types.HasArrayNamespace](x: A, /, *, order: Literal["K", "A", "C", "F"] = "K", to_cpu_memory: Literal[True]) -> NDArray[np.generic]: ...
 
 
 def to_dense(
@@ -50,7 +51,7 @@ def to_dense(
     *,
     order: Literal["K", "A", "C", "F"] = "K",
     to_cpu_memory: bool = False,
-) -> NDArray[Any] | types.DaskArray | types.CupyArray | types.HasArrayNamespace:
+) -> NDArray[np.generic] | types.DaskArray | types.CupyArray | types.HasArrayNamespace:
     r"""Convert x to a dense array.
 
     If ``to_cpu_memory`` is :data:`False`, :class:`dask.array.Array`\ s and

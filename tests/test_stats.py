@@ -21,7 +21,7 @@ DATA_DIR = Path(__file__).parent / "data"
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from typing import Any, Literal
+    from typing import Literal
 
     from numpy.typing import NDArray
     from pytest_codspeed import BenchmarkFixture
@@ -98,11 +98,11 @@ def np_arr(dtype_in: type[DTypeIn], ndim: Literal[1, 2]) -> NDArray[DTypeIn]:
     return np_arr
 
 
-def to_np_dense_checked[DT: DTypeOut](
-    stat: NDArray[DT] | np.number[Any] | types.DaskArray | types.HasArrayNamespace,
+def to_np_dense_checked[DT: np.generic](
+    stat: NDArray[DT] | np.number | types.DaskArray | types.HasArrayNamespace,
     axis: Literal[0, 1] | None,
     arr: CpuArray | GpuArray | DiskArray | types.COOBase | types.DaskArray | types.HasArrayNamespace,
-) -> NDArray[DT] | np.number[Any]:
+) -> NDArray[DT] | np.number:
     match axis, arr:
         case _, types.DaskArray():
             assert isinstance(stat, types.DaskArray), type(stat)
@@ -221,7 +221,7 @@ def test_dask_shapes(array_type: ArrayType[types.DaskArray], axis: Literal[0, 1]
     np_arr = np.array(data, dtype=np.float32)
     arr = array_type(np_arr)
     assert 1 in arr.chunksize, "This test is supposed to test 1×n and n×1 chunk sizes"
-    stat = cast("NDArray[Any] | types.CupyArray", func(arr, axis=axis).compute())  # type: ignore[union-attr]
+    stat = cast("NDArray[np.number | np.bool] | types.CupyArray", func(arr, axis=axis).compute())  # type: ignore[union-attr]
     if isinstance(stat, types.CupyArray):
         stat = stat.get()
     np_func = getattr(np, func.__name__)
@@ -309,8 +309,8 @@ def test_mean_var_pbmc_dask(array_type: ArrayType[types.DaskArray], pbmc64k_redu
     arr = array_type(mat)
 
     mean_mat, var_mat = stats.mean_var(mat, axis=0, correction=1)
-    mean_arr: NDArray[Any] | np.number  # actually just NDArray, and mypy should be able to infer.
-    var_arr: NDArray[Any] | np.number
+    mean_arr: NDArray[np.generic] | np.number  # actually just NDArray, and mypy should be able to infer.
+    var_arr: NDArray[np.generic] | np.number
     mean_arr, var_arr = (to_np_dense_checked(a, 0, arr) for a in stats.mean_var(arr, axis=0, correction=1))
 
     rtol = 1.0e-5 if array_type.flags & Flags.Gpu else 1.0e-7
@@ -354,7 +354,7 @@ def test_is_constant(
 
 
 @pytest.mark.array_type(Flags.Dask, skip=ATS_CUPY_SPARSE)
-def test_dask_constant_blocks(dask_viz: Callable[[object], None], array_type: ArrayType[types.DaskArray, Any]) -> None:
+def test_dask_constant_blocks(dask_viz: Callable[[object], None], array_type: ArrayType[types.DaskArray]) -> None:
     """Tests if is_constant works if each chunk is individually constant."""
     x_np = np.repeat(np.repeat(np.arange(4, dtype=np.float64).reshape(2, 2), 2, axis=0), 2, axis=1)
     x = array_type(x_np)

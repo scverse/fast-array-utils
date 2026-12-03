@@ -12,7 +12,7 @@ from ._utils import _dask_inner, _dtype_kw
 
 
 if TYPE_CHECKING:
-    from typing import Any, Literal
+    from typing import Literal
 
     from array_api.latest import Array as AArray
     from numpy.typing import DTypeLike, NDArray
@@ -32,7 +32,7 @@ def generic_op(
     axis: Literal[0, 1] | None = None,
     dtype: DTypeLike | None = None,
     keep_cupy_as_array: bool = False,
-) -> NDArray[Any] | np.number[Any] | types.CupyArray | types.DaskArray:
+) -> NDArray[np.generic] | np.number | types.CupyArray | types.DaskArray:
     raise NotImplementedError  # pragma: no cover
 
 
@@ -46,7 +46,7 @@ def _generic_op_numpy_disk(
     axis: Literal[0, 1] | None = None,
     dtype: DTypeLike | None = None,
     keep_cupy_as_array: bool = False,
-) -> NDArray[Any] | np.number[Any]:
+) -> NDArray[np.generic] | np.number:
     del keep_cupy_as_array
     return getattr(np, op)(x, axis=axis, **_dtype_kw(dtype, op))  # type: ignore[no-any-return]
 
@@ -60,10 +60,10 @@ def _generic_op_cupy(
     axis: Literal[0, 1] | None = None,
     dtype: DTypeLike | None = None,
     keep_cupy_as_array: bool = False,
-) -> types.CupyArray | np.number[Any]:
+) -> types.CupyArray | np.number:
     arr = cast("types.CupyArray | types.CupyCOOMatrix", getattr(np, op)(x, axis=axis, **_dtype_kw(dtype, op)))
     arr = arr.toarray() if isinstance(arr, types.CupyCOOMatrix) else arr
-    return cast("np.number[Any]", arr.get()[()]) if not keep_cupy_as_array and axis is None else arr.squeeze()
+    return cast("np.number", arr.get()[()]) if not keep_cupy_as_array and axis is None else arr.squeeze()
 
 
 @generic_op.register(types.CSBase)
@@ -75,7 +75,7 @@ def _generic_op_cs(
     axis: Literal[0, 1] | None = None,
     dtype: DTypeLike | None = None,
     keep_cupy_as_array: bool = False,
-) -> NDArray[Any] | np.number[Any]:
+) -> NDArray[np.generic] | np.number:
     del keep_cupy_as_array
     import scipy.sparse as sp
 
@@ -84,12 +84,12 @@ def _generic_op_cs(
     # https://github.com/scipy/scipy/issues/23768
 
     if axis is None:
-        return cast("np.number[Any]", getattr(x.data, op)(**_dtype_kw(dtype, op)))
+        return cast("np.number", getattr(x.data, op)(**_dtype_kw(dtype, op)))
     if TYPE_CHECKING:  # scipy-stubs thinks e.g. "int64" is invalid, which isn’t true
         assert isinstance(dtype, np.dtype | type | None)
     # convert to array so dimensions collapse as expected
     x = (sp.csr_array if x.format == "csr" else sp.csc_array)(x, **_dtype_kw(dtype, op))  # type: ignore[arg-type,call-overload]
-    rv = cast("NDArray[Any] | types.coo_array | np.number[Any]", getattr(x, op)(axis=axis))
+    rv = cast("NDArray[np.generic] | types.coo_array | np.number", getattr(x, op)(axis=axis))
     # old scipy versions’ sparray.{max,min}() return a 1×n/n×1 sparray here, so we squeeze
     return rv.toarray().squeeze() if isinstance(rv, types.coo_array) else rv
 

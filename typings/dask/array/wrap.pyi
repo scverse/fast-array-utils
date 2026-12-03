@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 
-from typing import Any, Literal
+from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, DTypeLike
@@ -11,7 +11,7 @@ type _Order = Literal["C", "F", "A", "K"]
 
 def full(
     a: ArrayLike | None = None,
-    fill_value: float | np.number[Any] | None = None,
+    fill_value: float | np.number | None = None,
     *,
     order: _Order = "K",
     subok: bool = True,

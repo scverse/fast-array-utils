@@ -154,6 +154,12 @@ lint.per-file-ignores."typings/**/*.pyi" = [ "A002", "F403", "F405", "N801" ]
 lint.allowed-confusables = [ "×", "’" ]
 lint.flake8-bugbear.extend-immutable-calls = [ "testing.fast_array_utils.Flags" ]
 lint.flake8-copyright.notice-rgx = "SPDX-License-Identifier: MPL-2\\.0"
+lint.flake8-tidy-imports.banned-api."typing.Any".msg = """\
+  Use a precise type (e.g. `object`, `np.generic`, or a bare generic with a default)\
+  """
+lint.flake8-tidy-imports.banned-api."typing_extensions.Any".msg = """\
+  Use a precise type (e.g. `object`, `np.generic`, or a bare generic with a default)\
+  """
 lint.flake8-type-checking.exempt-modules = []
 lint.flake8-type-checking.strict = true
 lint.isort.known-first-party = [ "fast_array_utils" ]
@@ -188,6 +194,7 @@ doctest_subpackage_requires = [
   "src/fast_array_utils/conv/scipy/_to_dense.py = numba",
   "src/fast_array_utils/numba/* = numba",
   "src/fast_array_utils/stats/* = numba",
+  "src/fast_array_utils/cluster/* = numba",
   "src/fast_array_utils/_plugins/dask.py = dask",
   "src/fast_array_utils/_plugins/numba_sparse.py = numba;scipy",
 ]

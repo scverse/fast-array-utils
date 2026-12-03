@@ -10,7 +10,7 @@ import numpy as np
 
 
 if TYPE_CHECKING:
-    from typing import Any, Literal
+    from typing import Literal
 
     from numpy.typing import NDArray
     from scipy.sparse import coo_array, coo_matrix
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 __all__ = ["to_dense"]
 
 
-def to_dense(x: types.spmatrix | types.sparray, order: Literal["C", "F"] = "C") -> NDArray[Any]:
+def to_dense(x: types.spmatrix | types.sparray, order: Literal["C", "F"] = "C") -> NDArray[np.generic]:
     """Convert a sparse matrix to a dense matrix.
 
     Parameters

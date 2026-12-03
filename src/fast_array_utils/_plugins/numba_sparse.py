@@ -29,7 +29,7 @@ from scipy import sparse
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
-    from typing import Any, ClassVar, Literal
+    from typing import ClassVar, Literal
 
     from llvmlite.ir import IRBuilder, Value
     from numba.core.base import BaseContext
@@ -55,9 +55,9 @@ class CSType(nbtypes.Type):
     @classmethod
     def instance_class(
         cls,
-        data: NDArray[np.number[Any]],
-        indices: NDArray[np.integer[Any]],
-        indptr: NDArray[np.integer[Any]],
+        data: NDArray[np.number],
+        indices: NDArray[np.integer],
+        indptr: NDArray[np.integer],
         shape: tuple[int, int],  # actually tuple[int, ...] for sparray subclasses
     ) -> CSBase:
         return cls.cls((data, indices, indptr), shape, copy=False)
@@ -207,7 +207,7 @@ def overload_sparse_ndim(inst: CSType) -> Callable[[CSType], int] | None:
 
 
 @intrinsic
-def _sparse_copy(  # noqa: PLR0917
+def _sparse_copy_(  # noqa: PLR0917
     typingctx: TypingContext,  # noqa: ARG001
     inst: CSType,
     data: nbtypes.Array,  # noqa: ARG001
@@ -240,6 +240,14 @@ def _sparse_copy(  # noqa: PLR0917
     return sig, _construct
 
 
+if TYPE_CHECKING:  # numba types an intrinsic’s result at compile time: declare what nopython callers get
+
+    def _sparse_copy(inst: CSType, data: nbtypes.Array, indices: nbtypes.Array, indptr: nbtypes.Array, shape: nbtypes.UniTuple, /) -> CSType: ...
+
+else:
+    _sparse_copy = _sparse_copy_
+
+
 @overload_method(CSType, "copy")
 def overload_sparse_copy(inst: CSType) -> Callable[[CSType], CSType] | None:
     if not isinstance(inst, CSType):  # pragma: no cover
@@ -247,7 +255,7 @@ def overload_sparse_copy(inst: CSType) -> Callable[[CSType], CSType] | None:
 
     # nopython code:
     def copy(inst: CSType) -> CSType:  # pragma: no cover
-        return _sparse_copy(inst, inst.data.copy(), inst.indices.copy(), inst.indptr.copy(), inst.shape)  # type: ignore[return-value]
+        return _sparse_copy(inst, inst.data.copy(), inst.indices.copy(), inst.indptr.copy(), inst.shape)
 
     return copy
 
