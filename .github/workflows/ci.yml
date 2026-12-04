@@ -43,6 +43,19 @@ jobs:
           echo "pythons=$PYTHONS_JSON" | tee $GITHUB_OUTPUT
           LATEST_FULL_JSON=$(echo "$ENVS_JSON" | jq -c 'map(select(.name | endswith("-full"))) | max_by(.python | split(".") | map(tonumber))')
           echo "latest-full=$LATEST_FULL_JSON" | tee -a $GITHUB_OUTPUT
+      - name: Check that codecov.yml waits for every coverage upload
+        env:
+          ENVS_JSON: ${{ steps.get-envs.outputs.envs }}
+        run: |
+          # the test job uploads once per environment, plus once for the latest full environment on macOS
+          expected=$(( $(echo "$ENVS_JSON" | jq length) + 1 ))
+          for key in .codecov.notify.after_n_builds .comment.after_n_builds; do
+            actual=$(yq "$key" codecov.yml)
+            if [[ $actual != "$expected" ]]; then
+              echo "::error file=codecov.yml::$key is $actual, but the test job uploads $expected coverage reports"
+              exit 1
+            fi
+          done
   test:
     name: Tests
     needs: get-environments
