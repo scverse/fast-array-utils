@@ -1,0 +1,8 @@
+# Report once every test job has uploaded (GPU-CI adds one more with the `run-gpu-ci` label),
+# so partial coverage from the jobs that finish first doesn't show up as a failure.
+# The get-environments job in ci.yml fails if these numbers don't match the test matrix.
+codecov:
+  notify:
+    after_n_builds: 6
+comment:
+  after_n_builds: 6
