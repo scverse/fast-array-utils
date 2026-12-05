@@ -30,10 +30,8 @@ def autocorr_with_permutations(
     """
     from fast_array_utils.graph._autocorr import autocorr_
 
-    if statistic not in {"morans_i", "gearys_c"}:
-        msg = f"statistic must be 'morans_i' or 'gearys_c', got {statistic!r}"
-        raise ValueError(msg)
-    return autocorr_(graph, x, geary=statistic == "gearys_c", n_perms=0, rng=None, explicit=permutations)
+    geary = {"morans_i": False, "gearys_c": True}[statistic]
+    return autocorr_(graph, x, geary=geary, n_perms=0, rng=None, explicit=permutations)
 
 
 def cross_with_permutations(

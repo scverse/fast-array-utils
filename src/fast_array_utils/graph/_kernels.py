@@ -29,8 +29,6 @@ if TYPE_CHECKING:
 
 __all__ = [
     "GEARY",
-    "L1",
-    "L1_ABS",
     "L2",
     "N_SUMS",
     "Q_ABS",

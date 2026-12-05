@@ -68,8 +68,8 @@ def _check_format(a: GraphLike | CpuArray) -> None:
 
 def _check_permutations(rows: NDArray[np.integer], n: int) -> None:
     """Check that explicit permutation rows are 2-D integers, n wide, and each a permutation of ``range(n)``."""
-    if rows.ndim != MATRIX_NDIM or rows.shape[0] == 0 or rows.shape[1] != n or not np.issubdtype(rows.dtype, np.integer):
-        msg = f"permutations must be a 2-D integer array with at least one row and {n} columns, got shape {rows.shape} and dtype {rows.dtype}"
+    if rows.ndim != MATRIX_NDIM or rows.shape[1] != n or not np.issubdtype(rows.dtype, np.integer):
+        msg = f"permutations must be a 2-D integer array with {n} columns, got shape {rows.shape} and dtype {rows.dtype}"
         raise ValueError(msg)
     if not (np.sort(rows, axis=1) == np.arange(n)).all():
         msg = f"every row of permutations must be a permutation of range({n})"
@@ -77,10 +77,7 @@ def _check_permutations(rows: NDArray[np.integer], n: int) -> None:
 
 
 def _check(graph: GraphLike, n_perms: int, explicit: NDArray[np.integer] | None, *arrays: CpuArray) -> int:
-    """Check formats, shapes and permutations before any work; return ``n_perms`` as an int."""
-    if isinstance(n_perms, bool | np.bool_):
-        msg = f"n_perms must be an integer, got {n_perms!r}"
-        raise TypeError(msg)
+    """Check formats, shapes and permutations before any work; return ``n_perms`` as an int (the explicit rows’ count if given)."""
     n_perms = operator.index(n_perms)  # rejects floats, even integral ones
     if n_perms < 0:
         msg = f"n_perms must be non-negative, got {n_perms}"
@@ -100,6 +97,7 @@ def _check(graph: GraphLike, n_perms: int, explicit: NDArray[np.integer] | None,
             raise ValueError(msg)
     if explicit is not None:
         _check_permutations(explicit, n)
+        return len(explicit)
     return n_perms
 
 
@@ -161,7 +159,7 @@ def _dense_sums(
     Over the pair graph when xb is yb (each unordered pair once), over W itself otherwise.
     Row 0 goes to :func:`dense_observed` when it is the observed arrangement, the rest to :func:`dense_permuted`.
     """
-    if xb is yb and graph.pairs is not None:
+    if graph.pairs is not None:
         g, diag = graph.pairs, graph.diag
     else:
         g, diag = graph.w, np.zeros(graph.w.shape[0])
@@ -190,7 +188,7 @@ def _sparse_part(graph: Graph, x: Values, features: NDArray[np.int64], perms: ND
     if sparse.issparse(x):
         xs, feats, target = x, features, out
     else:  # dense input: only its sparse columns, as CSC
-        xs, feats = sparse.csc_matrix(x[:, features], dtype=np.float64), np.arange(len(features))
+        xs, feats = sparse.csc_matrix(x[:, features]), np.arange(len(features))
         target = np.empty((perms.shape[0], len(features), N_SUMS))
     pg = graph.pairs
     assert pg is not None
@@ -237,7 +235,7 @@ def _univariate_sums(
     density = moments.nnz / max(x.shape[0], 1)
     sparse_feats = np.flatnonzero(density < DENSE_MIN).astype(np.int64)
     dense_feats = np.flatnonzero(density >= DENSE_MIN).astype(np.int64)
-    out = np.zeros((perms.shape[0], x.shape[1], N_SUMS))
+    out = np.empty((perms.shape[0], x.shape[1], N_SUMS))
     centre = moments.mean.copy()
     if len(sparse_feats):
         _sparse_part(graph, x, sparse_feats, perms, out, with_abs=with_abs)
@@ -274,7 +272,7 @@ def autocorr_(
     """
     xc = _computed(x)
     n_perms = _check(graph, n_perms, explicit, xc)
-    permuting = bool(n_perms) or explicit is not None
+    permuting = n_perms > 0
     g = prepare_graph(graph, permute=permuting)
     values, moments = _features(xc)
 
@@ -314,7 +312,7 @@ def cross_(
     if xc.shape[1] != yc.shape[1]:
         msg = f"x and y must have the same number of columns, got {xc.shape[1]} and {yc.shape[1]}"
         raise ValueError(msg)
-    permuting = bool(n_perms) or explicit is not None
+    permuting = n_perms > 0
     g = prepare_graph(graph, permute=permuting, sums=False)
     xd, yd = _as_kernel_dense(xc), _as_kernel_dense(yc)
     itemsize = max(xd.dtype.itemsize, yd.dtype.itemsize)

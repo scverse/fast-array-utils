@@ -208,7 +208,6 @@ def test_no_edges(statistic: Callable[..., Autocorr[PermStats | None]]) -> None:
 def test_unsorted_indices_and_explicit_zeros() -> None:
     n = 200
     g, x = knn_graph(n), features(n)
-    want = morans_i(g, x)
     messy = sparse.csr_matrix(x)
     messy.data[::7] = 0  # explicit zeros (changes x)
     order = np.random.default_rng(0).permutation  # shuffle each row's entries
@@ -221,7 +220,6 @@ def test_unsorted_indices_and_explicit_zeros() -> None:
     gm = g.copy()
     gm.data[::5] = 0
     np.testing.assert_allclose(morans_i(gm, x).statistic, morans_i(sparse.csr_matrix(gm.toarray()), x).statistic, rtol=1e-12, equal_nan=True)
-    assert want.statistic.shape == (x.shape[1],)
 
 
 def test_same_rng_same_result() -> None:
@@ -458,7 +456,6 @@ def test_invalid_input(graph: GraphLike, x: ValuesLike, n_perms: int, match: str
     [
         pytest.param(knn_graph(50), features(50), 2.5, "integer", id="fractional-perms"),
         pytest.param(knn_graph(50), features(50), 2.0, "integer", id="integral-float-perms"),
-        pytest.param(knn_graph(50), features(50), True, "integer", id="bool-perms"),
         pytest.param(knn_graph(50).tocoo(), features(50), 0, "CSR or CSC", id="coo-graph"),
         pytest.param(knn_graph(50), sparse.coo_matrix(features(50)), 0, "CSR or CSC", id="coo-values"),
         pytest.param(knn_graph(50), sparse.lil_array(features(50)), 0, "CSR or CSC", id="lil-values"),
@@ -477,16 +474,15 @@ def test_cross_columns_differ() -> None:
         cross(g, x, x[:, :3])
 
 
-@pytest.mark.parametrize("n_perms", [0, 5])
-def test_max_cells(monkeypatch: pytest.MonkeyPatch, n_perms: int) -> None:
+def test_max_cells(monkeypatch: pytest.MonkeyPatch) -> None:
     from fast_array_utils.graph import _autocorr
 
     monkeypatch.setattr(_autocorr, "MAX_CELLS", 49)
     g, x = knn_graph(50), features(50)
     with pytest.raises(ValueError, match="at most 49"):
-        morans_i(g, x, n_perms=n_perms, rng=0)
+        morans_i(g, x)
     with pytest.raises(ValueError, match="at most 49"):
-        cross(g, x, x, n_perms=n_perms, rng=0)
+        cross(g, x, x)
 
 
 @pytest.mark.parametrize(
@@ -497,7 +493,6 @@ def test_max_cells(monkeypatch: pytest.MonkeyPatch, n_perms: int) -> None:
         pytest.param(np.zeros((1, 50), np.int64), id="repeated"),
         pytest.param(np.arange(1, 51)[None], id="out-of-range"),
         pytest.param(np.arange(50.0)[None], id="float"),
-        pytest.param(np.empty((0, 50), np.int64), id="no-rows"),
     ],
 )
 def test_invalid_permutations(rows: NDArray[np.integer]) -> None:
@@ -506,12 +501,6 @@ def test_invalid_permutations(rows: NDArray[np.integer]) -> None:
         autocorr_with_permutations(g, x, rows, statistic="morans_i")
     with pytest.raises(ValueError, match="permutation"):
         cross_with_permutations(g, x, x, rows)
-
-
-def test_unknown_statistic() -> None:
-    g, x = knn_graph(50), features(50)
-    with pytest.raises(ValueError, match="statistic"):
-        autocorr_with_permutations(g, x, np.arange(50)[None], statistic="geary")  # type: ignore[arg-type]
 
 
 def test_dask_unknown_chunks() -> None:

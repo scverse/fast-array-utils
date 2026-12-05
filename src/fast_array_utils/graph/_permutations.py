@@ -79,9 +79,8 @@ def perm_batches(
     ``explicit`` rows (cell c → ``explicit[p, c]``, for tests that pin another stream) replace the keys.
     """
     if explicit is not None:
-        rows = np.asarray(explicit)
-        for first in range(0, rows.shape[0], PERM_BATCH):
-            yield position[rows[first : first + PERM_BATCH]]
+        for first in range(0, explicit.shape[0], PERM_BATCH):
+            yield position[explicit[first : first + PERM_BATCH]]
         return
     keys = np.random.default_rng(rng).integers(0, KEY_LIMIT, size=n_perms, dtype=np.int64).view(np.uint64)
     buf = np.empty((min(PERM_BATCH, n_perms), position.shape[0]), np.int32)
@@ -97,6 +96,7 @@ class NullSums:
     def __init__(self, observed: NDArray[np.float64], scale: NDArray[np.float64]) -> None:
         self.observed = observed
         self.tol = TIE_RTOL * np.abs(scale)
+        self.abs_floor = np.abs(observed) - self.tol  # tolerance on the absolute values: -observed ties too
         n_feats = observed.shape[0]
         self.n = 0
         self.sum_d, self.sum_d2 = np.zeros(n_feats), np.zeros(n_feats)
@@ -111,7 +111,7 @@ class NullSums:
             self.sum_d2 += (d * d).sum(0)
         self.ge += ((d > 0) | tie).sum(0)
         self.le += ((d < 0) | tie).sum(0)
-        self.abs_ge += (np.abs(sims) >= np.abs(self.observed) - self.tol).sum(0)  # tolerance on the absolute values: -observed ties too
+        self.abs_ge += (np.abs(sims) >= self.abs_floor).sum(0)
         self.ties += tie.sum(0)
         self.n += sims.shape[0]
 

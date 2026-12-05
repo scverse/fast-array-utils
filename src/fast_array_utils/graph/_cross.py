@@ -11,7 +11,7 @@ import numba
 import numpy as np
 
 from ..numba import njit
-from ._graph import diagonal, graph_rows
+from ._graph import graph_rows
 from ._transpose import csr_to_csc
 
 
@@ -103,9 +103,8 @@ def _graph_sums(gs: sparse.csr_matrix) -> tuple[dict[Partition, float], float, f
     """Return the “at least” sums of w_ij w_kl keyed by the forced-equal index blocks, the weight sum and the trace."""
     n = gs.shape[0]
     gt = csr_to_csc(gs)
-    rows, diag = np.empty((4, n)), np.empty(n)
+    rows, diag = np.empty((4, n)), gs.diagonal().astype(np.float64)
     graph_rows(gs.indptr, gs.indices, gs.data, gt.indptr, gt.indices, gt.data, rows)
-    diagonal(gs.indptr, gs.indices, gs.data, diag)
     r, c, w2, wwt = rows
     s0, tr = float(r.sum()), float(diag.sum())
     rc, dr, dc = float((r * c).sum()), float((diag * r).sum()), float((diag * c).sum())

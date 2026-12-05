@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from ._types import GraphLike
 
 
-__all__ = ["KERNEL_FLOATS", "Graph", "diagonal", "graph_rows", "prepare_graph"]
+__all__ = ["KERNEL_FLOATS", "Graph", "graph_rows", "prepare_graph"]
 
 
 KERNEL_FLOATS = (np.float32, np.float64)
@@ -156,17 +156,6 @@ def _pair_graph_fill(  # noqa: PLR0917 (numba: flat positional arguments only)
                 sdat[o] = w
                 o += 1
         diag[i] = d
-
-
-@njit
-def diagonal(ptr: NDArray[np.integer], ind: NDArray[np.integer], dat: NDArray[np.floating], out: NDArray[np.float64]) -> None:
-    """Set ``out[i]`` to :math:`w_{ii}`."""
-    for i in numba.prange(ptr.shape[0] - 1):
-        d = 0.0
-        for e in range(ptr[i], ptr[i + 1]):
-            if ind[e] == i:
-                d += dat[e]
-        out[i] = d
 
 
 def _is_local(g: sparse.csr_matrix) -> bool:
