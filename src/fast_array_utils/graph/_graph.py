@@ -180,6 +180,8 @@ def _is_local(g: sparse.csr_matrix) -> bool:
 
 def _canonical_csr(graph: GraphLike) -> sparse.csr_matrix:
     """Return the graph as canonical CSR in a kernel dtype, copying only when needed (never modifies the caller’s arrays)."""
+    if not sparse.issparse(graph):  # scipy.sparse rejects float16 and non-native byte orders
+        graph = np.asarray(graph, dtype=np.float32 if graph.dtype == np.float32 else np.float64)
     g: sparse.csr_matrix = sparse.csr_matrix(graph)  # float32 weights stay float32: the kernels read them exactly
     if g.dtype not in KERNEL_FLOATS:
         g = sparse.csr_matrix(g.astype(np.float64))

@@ -178,13 +178,21 @@ def test_graph_forms(graph_form: Callable[[types.CSMatrix], GraphLike]) -> None:
     np.testing.assert_allclose(got.perm.mean, want.perm.mean, rtol=1e-6, equal_nan=True)
 
 
-def test_integer_weights() -> None:
-    """Integer weights are read as float64."""
+@pytest.mark.parametrize(
+    "to_graph",
+    [
+        pytest.param(lambda b: sparse.csr_matrix(b, dtype=np.int64), id="int64"),
+        pytest.param(lambda b: b.astype(np.float16), id="dense-float16"),
+        pytest.param(lambda b: b.astype(">f8"), id="dense-big-endian"),
+    ],
+)
+def test_weights_converted(to_graph: Callable[[NDArray[np.float64]], GraphLike]) -> None:
+    """Weights in other dtypes are read as float64."""
     n = 200
     g, x = knn_graph(n), features(n)
-    binary = sparse.csr_matrix(g > 0, dtype=np.int64)
-    want = morans_i(binary.astype(np.float64), x, n_perms=10, rng=0)
-    got = morans_i(binary, x, n_perms=10, rng=0)
+    binary = (g > 0).toarray().astype(np.float64)
+    want = morans_i(binary, x, n_perms=10, rng=0)
+    got = morans_i(to_graph(binary), x, n_perms=10, rng=0)
     assert want.perm is not None
     assert got.perm is not None
     assert got.statistic.tobytes() == want.statistic.tobytes()
@@ -231,6 +239,8 @@ def test_same_rng_same_result() -> None:
 def test_byte_identical_across_threads() -> None:
     import numba
 
+    if numba.config.NUMBA_NUM_THREADS < 2:
+        pytest.skip("needs at least 2 threads")
     g, x = knn_graph(2000), features(2000)
     outs = []
     default = numba.get_num_threads()
@@ -388,7 +398,7 @@ def test_cross_matches_reference() -> None:
     np.testing.assert_allclose(res.perm.mean, np.mean(sims[1:], axis=0), rtol=1e-12, atol=1e-12)
 
 
-@pytest.mark.parametrize("n", [6, 7])
+@pytest.mark.parametrize("n", [1, 2, 3, 6, 7])
 @pytest.mark.parametrize("diagonal", [True, False], ids=["diag", "no-diag"])
 def test_cross_moments_exact(n: int, *, diagonal: bool) -> None:
     """Analytic mean and variance against all n! permutations (asymmetric W, uncentred columns)."""
@@ -402,7 +412,7 @@ def test_cross_moments_exact(n: int, *, diagonal: bool) -> None:
     assert res.cross_expected is not None
     assert res.cross_var_rand is not None
     np.testing.assert_allclose(res.cross_expected, sims.mean(0), rtol=1e-12, atol=1e-12)
-    np.testing.assert_allclose(res.cross_var_rand, sims.var(0), rtol=1e-10)
+    np.testing.assert_allclose(res.cross_var_rand, sims.var(0), rtol=1e-10, atol=1e-12)
 
 
 def test_abs_ties_opposite_sign() -> None:
@@ -418,6 +428,9 @@ def test_abs_ties_opposite_sign() -> None:
     assert mor.perm is not None
     assert res.perm.count_abs_ge[0] == mor.perm.count_abs_ge[0] == len(perms)
     assert res.perm.count_ge[0] == mor.perm.count_ge[0] == (sims >= 2).sum()
+    neg = autocorr_with_permutations(-g, x, perms, statistic="morans_i")  # negative weights: same statistic and ties
+    assert neg.perm is not None
+    assert neg.perm.n_ties[0] == mor.perm.n_ties[0] > 0
 
 
 # Invalid input
@@ -445,6 +458,7 @@ def test_invalid_input(graph: GraphLike, x: ValuesLike, n_perms: int, match: str
     [
         pytest.param(knn_graph(50), features(50), 2.5, "integer", id="fractional-perms"),
         pytest.param(knn_graph(50), features(50), 2.0, "integer", id="integral-float-perms"),
+        pytest.param(knn_graph(50), features(50), True, "integer", id="bool-perms"),
         pytest.param(knn_graph(50).tocoo(), features(50), 0, "CSR or CSC", id="coo-graph"),
         pytest.param(knn_graph(50), sparse.coo_matrix(features(50)), 0, "CSR or CSC", id="coo-values"),
         pytest.param(knn_graph(50), sparse.lil_array(features(50)), 0, "CSR or CSC", id="lil-values"),
@@ -483,6 +497,7 @@ def test_max_cells(monkeypatch: pytest.MonkeyPatch, n_perms: int) -> None:
         pytest.param(np.zeros((1, 50), np.int64), id="repeated"),
         pytest.param(np.arange(1, 51)[None], id="out-of-range"),
         pytest.param(np.arange(50.0)[None], id="float"),
+        pytest.param(np.empty((0, 50), np.int64), id="no-rows"),
     ],
 )
 def test_invalid_permutations(rows: NDArray[np.integer]) -> None:
@@ -491,6 +506,12 @@ def test_invalid_permutations(rows: NDArray[np.integer]) -> None:
         autocorr_with_permutations(g, x, rows, statistic="morans_i")
     with pytest.raises(ValueError, match="permutation"):
         cross_with_permutations(g, x, x, rows)
+
+
+def test_unknown_statistic() -> None:
+    g, x = knn_graph(50), features(50)
+    with pytest.raises(ValueError, match="statistic"):
+        autocorr_with_permutations(g, x, np.arange(50)[None], statistic="geary")  # type: ignore[arg-type]
 
 
 def test_dask_unknown_chunks() -> None:

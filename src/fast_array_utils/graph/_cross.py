@@ -153,11 +153,14 @@ def cross_moments(gs: sparse.csr_matrix, x: NDArray[np.floating], y: NDArray[np.
     second = np.zeros(x.shape[1])
     with np.errstate(divide="ignore", invalid="ignore"):
         for n_blocks, terms in _mobius():
+            if n_blocks > n:  # needs more distinct cells than the graph has
+                continue
             exact_graph, exact_values = 0.0, np.zeros(x.shape[1])
             for mu, q in terms:
                 exact_graph += mu * graph[_key(q)]
                 exact_values += mu * at_least_values(q)
             falling = np.prod([np.float64(n - t) for t in range(n_blocks)])
             second += exact_graph * exact_values / falling
-        mean = (s0 - tr) * (ps[:, 1, 0] * ps[:, 0, 1] - ps[:, 1, 1]) / (np.float64(n) * (n - 1)) + tr * ps[:, 1, 1] / n
+        off_diagonal = (s0 - tr) * (ps[:, 1, 0] * ps[:, 0, 1] - ps[:, 1, 1]) / (np.float64(n) * (n - 1)) if n > 1 else 0.0
+        mean = off_diagonal + tr * ps[:, 1, 1] / n
     return mean, second - mean * mean

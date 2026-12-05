@@ -14,7 +14,7 @@ from scipy import sparse
 from .. import types
 from ._cross import cross_moments
 from ._graph import KERNEL_FLOATS, prepare_graph
-from ._kernels import N_SUMS, block_from_csc, block_from_dense, dense_observed, dense_permuted, inverse, sparse_sums, sum_chunks
+from ._kernels import GEARY, L2, N_SUMS, Q_ABS, Q, block_from_csc, block_from_dense, dense_observed, dense_permuted, inverse, sparse_sums, sum_chunks
 from ._moments import analytic_moments, csc_moments, dense_moments
 from ._permutations import NullSums, perm_batches
 from ._transpose import csr_to_csc, is_canonical
@@ -68,8 +68,8 @@ def _check_format(a: GraphLike | CpuArray) -> None:
 
 def _check_permutations(rows: NDArray[np.integer], n: int) -> None:
     """Check that explicit permutation rows are 2-D integers, n wide, and each a permutation of ``range(n)``."""
-    if rows.ndim != MATRIX_NDIM or rows.shape[1] != n or not np.issubdtype(rows.dtype, np.integer):
-        msg = f"permutations must be a 2-D integer array with {n} columns, got shape {rows.shape} and dtype {rows.dtype}"
+    if rows.ndim != MATRIX_NDIM or rows.shape[0] == 0 or rows.shape[1] != n or not np.issubdtype(rows.dtype, np.integer):
+        msg = f"permutations must be a 2-D integer array with at least one row and {n} columns, got shape {rows.shape} and dtype {rows.dtype}"
         raise ValueError(msg)
     if not (np.sort(rows, axis=1) == np.arange(n)).all():
         msg = f"every row of permutations must be a permutation of range({n})"
@@ -78,6 +78,9 @@ def _check_permutations(rows: NDArray[np.integer], n: int) -> None:
 
 def _check(graph: GraphLike, n_perms: int, explicit: NDArray[np.integer] | None, *arrays: CpuArray) -> int:
     """Check formats, shapes and permutations before any work; return ``n_perms`` as an int."""
+    if isinstance(n_perms, bool | np.bool_):
+        msg = f"n_perms must be an integer, got {n_perms!r}"
+        raise TypeError(msg)
     n_perms = operator.index(n_perms)  # rejects floats, even integral ones
     if n_perms < 0:
         msg = f"n_perms must be non-negative, got {n_perms}"
@@ -224,7 +227,7 @@ def _dense_part(
         out[:, cols] = sums
         if geary:  # its numerator l2 - 2q, except the observed row, which keeps its direct sum (exact zeros)
             permuted = slice(1, None) if first_observed else slice(None)
-            out[permuted, cols, 5] = sums[permuted, :, 4] - 2.0 * sums[permuted, :, 0]
+            out[permuted, cols, GEARY] = sums[permuted, :, L2] - 2.0 * sums[permuted, :, Q]
 
 
 def _univariate_sums(
@@ -327,12 +330,12 @@ def cross_(
         return out
 
     observed = sums(g.position[None], observed=True)[0]
-    q, qa = observed[:, 0], observed[:, 1]
+    q, qa = observed[:, Q], observed[:, Q_ABS]
     perm = None
     if permuting:
         null = NullSums(q, qa)
         for perms in perm_batches(n_perms, rng, g.position, explicit):
-            null.add(sums(perms, observed=False)[..., 0])
+            null.add(sums(perms, observed=False)[..., Q])
         perm = null.stats()
     if not analytic:
         return Cross(q, perm)

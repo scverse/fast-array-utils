@@ -96,7 +96,7 @@ class NullSums:
 
     def __init__(self, observed: NDArray[np.float64], scale: NDArray[np.float64]) -> None:
         self.observed = observed
-        self.tol = TIE_RTOL * scale
+        self.tol = TIE_RTOL * np.abs(scale)
         n_feats = observed.shape[0]
         self.n = 0
         self.sum_d, self.sum_d2 = np.zeros(n_feats), np.zeros(n_feats)

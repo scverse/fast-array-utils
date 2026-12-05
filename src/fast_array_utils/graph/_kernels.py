@@ -27,11 +27,27 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
 
-__all__ = ["N_SUMS", "block_from_csc", "block_from_dense", "dense_observed", "dense_permuted", "inverse", "sparse_sums", "sum_chunks"]
+__all__ = [
+    "GEARY",
+    "L1",
+    "L1_ABS",
+    "L2",
+    "N_SUMS",
+    "Q_ABS",
+    "Q",
+    "block_from_csc",
+    "block_from_dense",
+    "dense_observed",
+    "dense_permuted",
+    "inverse",
+    "sparse_sums",
+    "sum_chunks",
+]
 
 
+Q, Q_ABS, L1, L1_ABS, L2, GEARY = range(6)
+"""Slots of the sums per feature and permutation row: q, its absolute terms, l1, its absolute terms, l2, Geary’s numerator."""
 N_SUMS = 6
-"""Sums per feature and permutation row: q, its absolute terms, l1, its absolute terms, l2, Geary’s numerator."""
 FILL_ROWS = 4096
 """Rows per task when a dense block is filled from CSC columns."""
 WORD_SHIFT = 6
@@ -140,9 +156,9 @@ def sparse_sums(  # noqa: PLR0917 (numba: flat positional arguments only)
             for t in range(hi - lo):
                 pos[t] = perms[p, cind[lo + t]]
             r = _sparse_feature(tptr, tind, tdat, diag, degree, pos, cval[lo:hi], y, mark, span, dpos, with_abs and p == 0)
-            for j in range(5):
+            for j in range(GEARY):
                 out[p, f, j] = r[j]
-            out[p, f, 5] = r[4] - 2.0 * r[0]  # Geary's numerator l2 - 2q
+            out[p, f, GEARY] = r[L2] - 2.0 * r[Q]
 
 
 @njit
@@ -207,9 +223,9 @@ def dense_permuted(  # noqa: PLR0917 (numba: flat positional arguments only)
             di = degree[i]
             for c in range(g):
                 xa = own[c]
-                acc[0, c] += xa * lag[c]
-                acc[2, c] += xa * di
-                acc[4, c] += xa * xa * di
+                acc[Q, c] += xa * lag[c]
+                acc[L1, c] += xa * di
+                acc[L2, c] += xa * xa * di
         part[p, k] = acc
 
 
@@ -315,7 +331,7 @@ def dense_observed(  # noqa: PLR0917 (numba: flat positional arguments only)
             for c in range(g):
                 own[c] = np.float64(xb[pos[i], c]) - xm[c]
             if geary:
-                _row_geary(ptr, ind, dat, yb, ym, pos, i, own, acc[5])
+                _row_geary(ptr, ind, dat, yb, ym, pos, i, own, acc[GEARY])
             else:
                 _row_lag(ptr, ind, dat, diag[i], yb, ym, pos, i, lag)
             if with_abs:
@@ -323,12 +339,12 @@ def dense_observed(  # noqa: PLR0917 (numba: flat positional arguments only)
             di = degree[i]
             for c in range(g):
                 xa = own[c]
-                acc[0, c] += xa * lag[c]
-                acc[2, c] += xa * di
-                acc[4, c] += xa * xa * di
+                acc[Q, c] += xa * lag[c]
+                acc[L1, c] += xa * di
+                acc[L2, c] += xa * xa * di
                 if with_abs:
-                    acc[1, c] += abs(xa) * laga[c]
-                    acc[3, c] += abs(xa) * di
+                    acc[Q_ABS, c] += abs(xa) * laga[c]
+                    acc[L1_ABS, c] += abs(xa) * di
         part[0, k] = acc
 
 

@@ -29,7 +29,8 @@ class PermStats:
     A permuted value within a relative tolerance of 1e-10 of the observed one
     (on the scale of the statistic’s absolute terms) is a tie and counts on both sides,
     so the counts don’t depend on rounding.
-    A statistic that is NaN (a constant feature, or one with NaN values) gets zero counts.
+    A statistic that is NaN (a constant feature, or one with NaN values) gets zero counts,
+    so mask p-values computed from them with ``np.isnan(statistic)``.
     """
 
     n_perms: int
@@ -43,7 +44,11 @@ class PermStats:
     count_lt: NDArray[np.int64]
     """Permuted < observed (ties excluded): ``count_le - n_ties``."""
     count_abs_ge: NDArray[np.int64]
-    """``|permuted| ≥ |observed|``, ties of the absolute values included (so ``-observed`` counts)."""
+    """``|permuted| ≥ |observed|``, ties of the absolute values included (so ``-observed`` counts).
+
+    The null is folded at 0, so this is a two-sided count only for a statistic whose null is centred at 0
+    (such as :func:`~fast_array_utils.graph.cross` on standardised values). For Geary’s C it equals ``count_ge``.
+    """
     n_ties: NDArray[np.int64]
     """Permuted values within the tie tolerance of the observed one."""
     mean: NDArray[np.float64]
@@ -81,4 +86,7 @@ class Cross[P: PermStats | None]:
     cross_expected: NDArray[np.float64] | None = None
     """Its exact mean over all permutations of the cells (with ``analytic=True``; self-loops included)."""
     cross_var_rand: NDArray[np.float64] | None = None
-    """Its exact variance over all permutations of the cells (with ``analytic=True``)."""
+    """Its exact variance over all permutations of the cells (with ``analytic=True``).
+
+    Computed as :math:`E[S^2] - E[S]^2`, so a variance near 0 can come out slightly negative from rounding.
+    """
