@@ -65,6 +65,16 @@ Use ``fast_array_utils.cluster.kmeans`` for k-means whose labels don’t depend 
    res = kmeans(arr_2d, 10, rng=np.random.default_rng(0))
    res.labels, res.centers, res.inertia, res.n_iter
 
+Use ``fast_array_utils.graph.morans_i`` and ``gearys_c`` for spatial or kNN-graph autocorrelation of every feature,
+byte-identical for any thread count:
+
+.. code:: python
+
+   from fast_array_utils import graph
+
+   res = graph.morans_i(weights, arr_2d, n_perms=1000, rng=0)
+   res.statistic, res.var_rand, res.perm.count_ge
+
 installation
 ------------
 

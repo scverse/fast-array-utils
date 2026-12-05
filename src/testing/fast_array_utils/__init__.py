@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ._array_type import ArrayType, ConversionContext, Flags, random_mat
+from ._graph import autocorr_with_permutations, cross_with_permutations
 
 
 if TYPE_CHECKING:
@@ -24,6 +25,8 @@ __all__ = [
     "ConversionContext",
     "Flags",
     "ToArray",
+    "autocorr_with_permutations",
+    "cross_with_permutations",
     "random_mat",
 ]
 
