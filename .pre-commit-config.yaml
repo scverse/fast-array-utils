@@ -17,12 +17,12 @@ repos:
       - id: ruff-format
         groups: [format]
   - repo: https://github.com/tox-dev/pyproject-fmt
-    rev: v2.31.1
+    rev: v2.31.2
     hooks:
       - id: pyproject-fmt
         groups: [format]
   - repo: https://github.com/biomejs/pre-commit
-    rev: v2.6.8
+    rev: v2.6.9
     hooks:
       - id: biome-format
         groups: [format]
