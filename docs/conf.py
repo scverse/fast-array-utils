@@ -38,7 +38,12 @@ xref_overrides = {
     "numpy._typing._dtype_like.DTypeLike": ("py:data", "numpy.typing.DTypeLike"),
     "DTypeLike": ("py:data", "numpy.typing.DTypeLike"),
     "ArrayLike": ("py:data", "numpy.typing.ArrayLike"),
+    "NDArray": ("py:data", "numpy.typing.NDArray"),
     "numpy.float64": ("py:attr", "numpy.float64"),
+    "np.float64": ("py:attr", "numpy.float64"),
+    "numpy.int64": ("py:attr", "numpy.int64"),
+    "np.int64": ("py:attr", "numpy.int64"),
+    "np.generic": "numpy.generic",
     "np.floating": "numpy.floating",
     "np.random.Generator": "numpy.random.Generator",
 }

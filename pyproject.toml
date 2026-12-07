@@ -77,7 +77,7 @@ metadata.hooks.fancy-pypi-readme.fragments = [
 ]
 build.targets.wheel.packages = [ "src/fast_array_utils", "src/testing" ]
 envs.default.installer = "uv"
-envs.docs.scripts.build = "sphinx-build -M html docs docs/_build"
+envs.docs.scripts.build = "sphinx-build -M html docs docs/_build -W --keep-going"
 envs.docs.scripts.clean = "git clean -fdX docs"
 envs.docs.scripts.open = "python -m webbrowser -t docs/_build/html/index.html"
 envs.docs.dependency-groups = [ "doc" ]
