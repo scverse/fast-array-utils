@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from fast_array_utils.graph import Autocorr, Cross, PermStats
-    from fast_array_utils.graph._types import GraphLike, ValuesLike
+    from fast_array_utils.typing import GraphLike, ValuesLike
 
 
 __all__ = ["autocorr_with_permutations", "cross_with_permutations"]

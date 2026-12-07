@@ -24,10 +24,10 @@ from ._types import Autocorr, Cross
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
-    from ..typing import CpuArray, RNGLike, SeedLike
+    from ..typing import CpuArray, GraphLike, RNGLike, SeedLike, ValuesLike
     from ._graph import Graph
     from ._moments import Moments
-    from ._types import GraphLike, PermStats, ValuesLike
+    from ._types import PermStats
 
     type Values = sparse.csc_matrix | NDArray[np.floating]
 

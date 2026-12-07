@@ -26,8 +26,7 @@ if TYPE_CHECKING:
 
     from fast_array_utils import types
     from fast_array_utils.graph import Autocorr, PermStats
-    from fast_array_utils.graph._types import GraphLike, ValuesLike
-    from fast_array_utils.typing import CpuArray
+    from fast_array_utils.typing import CpuArray, GraphLike, ValuesLike
     from testing.fast_array_utils import ArrayType
 
 

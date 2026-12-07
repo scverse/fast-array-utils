@@ -11,7 +11,7 @@ from numpy.typing import NDArray
 from . import types
 
 
-__all__ = ["CpuArray", "DiskArray", "GpuArray", "RNGLike", "SeedLike"]
+__all__ = ["CpuArray", "DiskArray", "GpuArray", "GraphLike", "RNGLike", "SeedLike", "ValuesLike"]
 
 
 type SeedLike = int | np.integer | Sequence[int] | np.random.SeedSequence
@@ -30,3 +30,10 @@ type GpuArray = types.CupyArray | types.CupyCSMatrix
 # TODO(flying-sheep): types.CSDataset  # noqa: TD003
 type DiskArray = types.H5Dataset | types.ZarrArray  # type: ignore[type-arg]
 """Arrays and matrices stored on disk."""
+
+
+type GraphLike = NDArray[np.number] | types.CSBase
+"""Cells × cells weights: dense, CSR or CSC."""
+
+type ValuesLike = CpuArray | types.DaskArray
+"""Cells × features values: dense, CSR or CSC, or a dask array of those."""

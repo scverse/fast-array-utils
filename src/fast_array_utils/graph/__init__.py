@@ -24,9 +24,7 @@ from ._types import Autocorr, Cross, PermStats
 if TYPE_CHECKING:
     from typing import Literal
 
-    from fast_array_utils.typing import RNGLike, SeedLike
-
-    from ._types import GraphLike, ValuesLike
+    from fast_array_utils.typing import GraphLike, RNGLike, SeedLike, ValuesLike
 
 
 __all__ = ["Autocorr", "Cross", "PermStats", "cross", "gearys_c", "morans_i"]

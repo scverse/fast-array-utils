@@ -9,14 +9,6 @@ if TYPE_CHECKING:
     import numpy as np
     from numpy.typing import NDArray
 
-    from .. import types
-    from ..typing import CpuArray
-
-    type GraphLike = NDArray[np.number] | types.CSBase
-    """Cells × cells weights: dense, CSR or CSC."""
-    type ValuesLike = CpuArray | types.DaskArray
-    """Cells × features values: dense, CSR or CSC, or a dask array of those."""
-
 
 __all__ = ["Autocorr", "Cross", "PermStats"]
 
@@ -40,9 +32,9 @@ class PermStats:
     count_le: NDArray[np.int64]
     """Permuted ≤ observed (ties included)."""
     count_gt: NDArray[np.int64]
-    """Permuted > observed (ties excluded): ``count_ge - n_ties``."""
+    """Permuted > observed, ties excluded (``count_ge - n_ties``)."""
     count_lt: NDArray[np.int64]
-    """Permuted < observed (ties excluded): ``count_le - n_ties``."""
+    """Permuted < observed, ties excluded (``count_le - n_ties``)."""
     count_abs_ge: NDArray[np.int64]
     """``|permuted| ≥ |observed|``, ties of the absolute values included (so ``-observed`` counts).
 
@@ -68,7 +60,7 @@ class Autocorr[P: PermStats | None]:
     statistic: NDArray[np.float64]
     """The statistic per feature."""
     expected: float
-    """Its expectation under randomization: :math:`-1 / (n - 1)` for Moran’s I, 1 for Geary’s C."""
+    """Its expectation under randomization, :math:`-1 / (n - 1)` for Moran’s I and 1 for Geary’s C."""
     var_rand: NDArray[np.float64]
     """Its variance under randomization per feature (uses each feature’s kurtosis)."""
     perm: P

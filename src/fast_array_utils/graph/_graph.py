@@ -18,7 +18,7 @@ from ._transpose import csr_to_csc, is_canonical
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
-    from ._types import GraphLike
+    from ..typing import GraphLike
 
 
 __all__ = ["KERNEL_FLOATS", "Graph", "graph_rows", "prepare_graph"]
