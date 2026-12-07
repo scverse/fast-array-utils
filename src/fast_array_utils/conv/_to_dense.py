@@ -64,7 +64,7 @@ def _to_dense_ooc(x: types.CSDataset, /, *, order: Literal["K", "A", "C", "F"] =
     if not to_cpu_memory:
         msg = "to_cpu_memory must be True if x is an CS{R,C}Dataset"
         raise ValueError(msg)
-    return to_dense(x.to_memory(), order=sparse_order(x, order=order))
+    return to_dense(x.to_memory(), order=sparse_order(x, order=order), to_cpu_memory=True)
 
 
 @to_dense_.register(types.CupyArray | types.CupySpMatrix)
