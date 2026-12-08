@@ -78,8 +78,8 @@ def morans_i(
         Number of permutations of the cells, shared by all features.
         0 computes the observed statistic and its moments under randomization only.
     rng
-        Seed or generator. :func:`numpy.random.default_rng` draws one key per permutation,
-        and each permutation is generated from its key alone.
+        Seed or generator. Permutation p shuffles the cells as ``default_rng(rng).spawn(n_perms)[p].shuffle`` does
+        (see :meth:`numpy.random.Generator.spawn`), so it doesn’t depend on the others.
         ``None`` draws fresh entropy, so pass a seed for reproducible nulls.
     working_memory
         Bytes for the buffers that a larger budget makes faster, as an int or a string such as ``"2GiB"`` or ``"1.5GB"``

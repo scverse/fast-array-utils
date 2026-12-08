@@ -380,17 +380,17 @@ def test_permutation_rows_uniform() -> None:
     assert chi2 < 120  # 49 degrees of freedom: p ≈ 1e-7
 
 
-def test_batches_independent_of_batching() -> None:
+def test_rows_are_numpy_shuffles() -> None:
+    """Row p is ``position`` shuffled by NumPy with the p-th generator spawned from ``rng``, for any batch size."""
     from fast_array_utils.graph import _permutations as perm
 
-    pos = np.arange(500, dtype=np.int32)
+    pos = np.random.default_rng(0).permutation(500).astype(np.int32)
     whole = np.vstack([b.copy() for b in perm.perm_batches(300, 5, pos, None, perm.PERM_BATCH)])
     np.testing.assert_array_equal(np.vstack([b.copy() for b in perm.perm_batches(300, 5, pos, None, 7)]), whole)
-    keys = np.random.default_rng(5).integers(0, perm.KEY_LIMIT, size=300, dtype=np.int64).view(np.uint64)
-    one = np.empty((1, 500), np.int32)
-    for p in (0, 127, 128, 299):
-        perm._random_perms(keys[p : p + 1], pos, one)  # noqa: SLF001
-        np.testing.assert_array_equal(one[0], whole[p])
+    for p, gen in enumerate(np.random.default_rng(5).spawn(300)):
+        row = pos.copy()
+        gen.shuffle(row)
+        np.testing.assert_array_equal(whole[p], row)
 
 
 def test_calibration() -> None:

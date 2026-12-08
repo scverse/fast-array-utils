@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-"""Permutations of the cells (generated in a kernel from one key each) and the running reduction of a null."""
+"""Permutations of the cells (one spawned NumPy generator each, shuffled in a kernel) and the running reduction of a null."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 
 import numba
 import numpy as np
+from numba.np.random.random_methods import random_interval
+from numba.typed import List
 
 from ..numba import njit
 from ._types import PermStats
@@ -27,46 +29,20 @@ PERM_BATCH = 128
 """Permutations generated and summed together (fewer if ``working_memory`` is small)."""
 TIE_RTOL = 1e-10
 """A permuted value within this tolerance of the observed one, relative to its absolute terms, is a tie."""
-KEY_LIMIT = 2**63
-"""Keys are drawn uniformly from [0, KEY_LIMIT)."""
-GOLDEN = np.uint64(0x9E3779B97F4A7C15)
-"""splitmix64’s increment."""
-MIX1, MIX2 = np.uint64(0xBF58476D1CE4E5B9), np.uint64(0x94D049BB133111EB)
-"""splitmix64’s multipliers."""
-LOW32 = np.uint64(0xFFFFFFFF)
-
-
-@numba.njit(nogil=True, cache=True)
-def _splitmix64(state: np.uint64) -> tuple[np.uint64, np.uint64]:
-    """Advance a splitmix64 stream (Steele, Lea and Flood 2014): return (next state, 64 random bits)."""
-    state += GOLDEN
-    z = state
-    z = (z ^ (z >> np.uint64(30))) * MIX1
-    z = (z ^ (z >> np.uint64(27))) * MIX2
-    return state, z ^ (z >> np.uint64(31))
 
 
 @njit
-def _random_perms(keys: NDArray[np.uint64], position: NDArray[np.int32], out: NDArray[np.int32]) -> None:
-    """Fill ``out[b]`` with ``position`` shuffled by a uniform random permutation drawn from the stream of ``keys[b]``.
+def _random_perms(rngs: List[np.random.Generator], position: NDArray[np.int32], out: NDArray[np.int32]) -> None:
+    """Fill ``out[b]`` with ``position`` shuffled by ``rngs[b]``, exactly as ``rngs[b].shuffle`` does.
 
-    Fisher-Yates with unbiased bounded draws (Lemire 2019: 32-bit multiply-shift, rejecting the ``2**32 mod bound``
-    lowest products). Each row depends on its key only, never on the threads or the batching.
+    Fisher-Yates with NumPy’s bounded draws, so each row depends on its generator only, never on the threads or the batching.
     """
-    n = position.shape[0]
-    for b in numba.prange(keys.shape[0]):
+    for b in numba.prange(out.shape[0]):
         row = out[b]
         row[:] = position
-        state = keys[b]
-        for i in range(n - 1, 0, -1):
-            bound = np.uint64(i + 1)
-            threshold = (LOW32 + np.uint64(1) - bound) % bound  # 2**32 mod bound: products below it are rejected
-            while True:
-                state, z = _splitmix64(state)
-                m = (z >> np.uint64(32)) * bound
-                if (m & LOW32) >= threshold:
-                    break
-            j = m >> np.uint64(32)
+        bits = rngs[np.intp(b)].bit_generator  # prange indices are unsigned, typed lists take intp
+        for i in range(row.shape[0] - 1, 0, -1):
+            j = np.intp(random_interval(bits, np.uint64(i)))
             row[i], row[j] = row[j], row[i]
 
 
@@ -75,19 +51,19 @@ def perm_batches(
 ) -> Iterator[NDArray[np.int32]]:
     """Yield permutation rows (cell → graph position), ``batch`` at a time.
 
-    ``default_rng(rng)`` draws one 64-bit key per permutation, and a kernel shuffles each row from its key.
-    ``explicit`` rows (cell c → ``explicit[p, c]``, for tests that pin another stream) replace the keys.
+    ``default_rng(rng)`` spawns one generator per permutation, and a kernel shuffles each row with its generator.
+    ``explicit`` rows (cell c → ``explicit[p, c]``, for tests that pin another stream) replace the generators.
     """
     if explicit is not None:
         for first in range(0, explicit.shape[0], batch):
             yield position[explicit[first : first + batch]]
         return
-    keys = np.random.default_rng(rng).integers(0, KEY_LIMIT, size=n_perms, dtype=np.int64).view(np.uint64)
+    parent = np.random.default_rng(rng)
     buf = np.empty((min(batch, n_perms), position.shape[0]), np.int32)
     for first in range(0, n_perms, batch):
-        batch_keys = keys[first : first + batch]
-        _random_perms(batch_keys, position, buf[: len(batch_keys)])
-        yield buf[: len(batch_keys)]
+        rngs = List(parent.spawn(min(batch, n_perms - first)))  # successive spawns continue one sequence of children
+        _random_perms(rngs, position, buf[: len(rngs)])
+        yield buf[: len(rngs)]
 
 
 class NullSums:
