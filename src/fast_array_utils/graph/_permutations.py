@@ -13,7 +13,7 @@ from ._types import PermStats
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from numpy.typing import NDArray
 
@@ -94,10 +94,12 @@ class NullSums:
     """Running reduction of one statistic’s permutation null against its observed values, batch by batch.
 
     The sums add one permutation at a time, so they don’t depend on the batch size.
+    After each batch, ``progress`` gets the number of permutations added so far.
     """
 
-    def __init__(self, observed: NDArray[np.float64], scale: NDArray[np.float64]) -> None:
+    def __init__(self, observed: NDArray[np.float64], scale: NDArray[np.float64], progress: Callable[[int], object] | None) -> None:
         self.observed = observed
+        self.progress = progress
         self.tol = TIE_RTOL * np.abs(scale)
         self.abs_floor = np.abs(observed) - self.tol  # tolerance on the absolute values: -observed ties too
         n_feats = observed.shape[0]
@@ -118,6 +120,8 @@ class NullSums:
         self.abs_ge += (np.abs(sims) >= self.abs_floor).sum(0)
         self.ties += tie.sum(0)
         self.n += sims.shape[0]
+        if self.progress is not None:
+            self.progress(self.n)
 
     def stats(self) -> PermStats:
         """Return the reduced null."""

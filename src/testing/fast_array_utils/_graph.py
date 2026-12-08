@@ -31,7 +31,7 @@ def autocorr_with_permutations(
     from fast_array_utils.graph._autocorr import autocorr_
 
     geary = {"morans_i": False, "gearys_c": True}[statistic]
-    return autocorr_(graph, x, geary=geary, n_perms=0, rng=None, working_memory=None, explicit=permutations)
+    return autocorr_(graph, x, geary=geary, n_perms=0, rng=None, working_memory=None, progress=None, explicit=permutations)
 
 
 def cross_with_permutations(
@@ -40,4 +40,4 @@ def cross_with_permutations(
     """Run :func:`fast_array_utils.graph.cross` on explicit permutation rows (see :func:`autocorr_with_permutations`)."""
     from fast_array_utils.graph._autocorr import cross_
 
-    return cross_(graph, x, y, n_perms=0, rng=None, analytic=analytic, working_memory=None, explicit=permutations)
+    return cross_(graph, x, y, n_perms=0, rng=None, analytic=analytic, working_memory=None, progress=None, explicit=permutations)

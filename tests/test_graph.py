@@ -235,7 +235,7 @@ def test_same_rng_same_result() -> None:
     assert a.perm.mean.tobytes() != c.perm.mean.tobytes()
 
 
-def test_byte_identical_across_threads_and_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_byte_identical_across_threads_memory_and_progress(monkeypatch: pytest.MonkeyPatch) -> None:
     import numba
 
     from fast_array_utils.graph import _autocorr
@@ -254,11 +254,11 @@ def test_byte_identical_across_threads_and_memory(monkeypatch: pytest.MonkeyPatc
     outs = set()
     default = numba.get_num_threads()
     try:
-        for threads, wm in itertools.product(sorted({1, min(4, numba.config.NUMBA_NUM_THREADS)}), WORKING_MEMORY):
+        for threads, wm, progress in itertools.product(sorted({1, min(4, numba.config.NUMBA_NUM_THREADS)}), WORKING_MEMORY, [None, lambda _: None]):
             numba.set_num_threads(threads)
-            m = morans_i(g, sparse.csr_matrix(x), n_perms=30, rng=1, working_memory=wm)
-            gc = gearys_c(g, x, n_perms=30, rng=1, working_memory=wm)
-            c = cross(g, x, x[::-1].copy(), n_perms=10, rng=1, analytic=True, working_memory=wm)
+            m = morans_i(g, sparse.csr_matrix(x), n_perms=30, rng=1, working_memory=wm, progress=progress)
+            gc = gearys_c(g, x, n_perms=30, rng=1, working_memory=wm, progress=progress)
+            c = cross(g, x, x[::-1].copy(), n_perms=10, rng=1, analytic=True, working_memory=wm, progress=progress)
             assert m.perm is not None
             assert gc.perm is not None
             assert c.perm is not None
@@ -268,6 +268,26 @@ def test_byte_identical_across_threads_and_memory(monkeypatch: pytest.MonkeyPatc
         numba.set_num_threads(default)
     assert len(outs) == 1
     assert {1, 128} < batches  # one permutation per batch, the default, and sizes in between
+
+
+@pytest.mark.parametrize(
+    ("n_perms", "working_memory", "expected"),
+    [
+        pytest.param(0, None, [], id="no-perms"),
+        pytest.param(7, None, [7], id="one-batch"),
+        pytest.param(300, None, [128, 256, 300], id="batches"),
+        pytest.param(5, 1, [1, 2, 3, 4, 5], id="budget"),
+    ],
+)
+def test_progress_calls(n_perms: int, working_memory: int | None, expected: list[int]) -> None:
+    g, x = knn_graph(50), features(50)
+    for run in (
+        lambda progress: morans_i(g, x, n_perms=n_perms, rng=0, working_memory=working_memory, progress=progress),
+        lambda progress: cross(g, x, x, n_perms=n_perms, rng=0, working_memory=working_memory, progress=progress),
+    ):
+        calls: list[int] = []
+        run(calls.append)
+        assert calls == expected
 
 
 def test_concurrent_calls_deterministic() -> None:

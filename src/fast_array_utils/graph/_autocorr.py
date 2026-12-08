@@ -23,6 +23,8 @@ from ._types import Autocorr, Cross
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from numpy.typing import NDArray
 
     from ..typing import CpuArray, GraphLike, RNGLike, SeedLike, ValuesLike
@@ -305,6 +307,7 @@ def autocorr_(
     n_perms: int,
     rng: RNGLike | SeedLike | None,
     working_memory: int | str | None,
+    progress: Callable[[int], object] | None,
     explicit: NDArray[np.integer] | None,
 ) -> Autocorr[PermStats | None]:
     """Compute Moran’s I, or with ``geary`` Geary’s C (see :func:`fast_array_utils.graph.morans_i`).
@@ -328,7 +331,7 @@ def autocorr_(
         return Autocorr(stat, expected, var, None)
 
     # phase 2: the permutation null, reduced batch by batch
-    null = NullSums(stat, scale)
+    null = NullSums(stat, scale, progress)
     for perms in perm_batches(n_perms, rng, g.position, explicit, batch):
         null.add(_statistic(g, values, moments, perms, geary=geary, observed=False, with_abs=False, block_bytes=block_bytes)[0])
     return Autocorr(stat, expected, var, null.stats())
@@ -349,6 +352,7 @@ def cross_(
     rng: RNGLike | SeedLike | None,
     analytic: bool,
     working_memory: int | str | None,
+    progress: Callable[[int], object] | None,
     explicit: NDArray[np.integer] | None,
 ) -> Cross[PermStats | None]:
     """Compute the bivariate sum (see :func:`fast_array_utils.graph.cross`)."""
@@ -378,7 +382,7 @@ def cross_(
     q, qa = observed[:, Q], observed[:, Q_ABS]
     perm = None
     if permuting:
-        null = NullSums(q, qa)
+        null = NullSums(q, qa, progress)
         for perms in perm_batches(n_perms, rng, g.position, explicit, batch):
             null.add(sums(perms, observed=False)[..., Q])
         perm = null.stats()
