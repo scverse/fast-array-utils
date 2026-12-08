@@ -11,7 +11,7 @@ For values :math:`x` of :math:`n` cells and weights :math:`w_{ij}` with sum :mat
     C = \frac{n - 1}{2 S_0} \frac{\sum_{ij} w_{ij} (x_i - x_j)^2}{\sum_i (x_i - \bar x)^2}.
 
 Permutation tests move the cells’ values over the fixed graph.
-Results are byte-identical for any number of threads, and depend only on the inputs and ``rng``.
+Results are byte-identical for any number of threads and any ``working_memory``, and depend only on the inputs and ``rng``.
 """
 
 from __future__ import annotations
@@ -31,10 +31,16 @@ __all__ = ["Autocorr", "Cross", "PermStats", "cross", "gearys_c", "morans_i"]
 
 
 @overload
-def morans_i(graph: GraphLike, x: ValuesLike, /, *, n_perms: Literal[0] = 0, rng: RNGLike | SeedLike | None = None) -> Autocorr[None]: ...
+def morans_i(
+    graph: GraphLike, x: ValuesLike, /, *, n_perms: Literal[0] = 0, rng: RNGLike | SeedLike | None = None, working_memory: int | str | None = None
+) -> Autocorr[None]: ...
 @overload
-def morans_i(graph: GraphLike, x: ValuesLike, /, *, n_perms: int, rng: RNGLike | SeedLike | None = None) -> Autocorr[PermStats | None]: ...
-def morans_i(graph: GraphLike, x: ValuesLike, /, *, n_perms: int = 0, rng: RNGLike | SeedLike | None = None) -> Autocorr[PermStats | None]:
+def morans_i(
+    graph: GraphLike, x: ValuesLike, /, *, n_perms: int, rng: RNGLike | SeedLike | None = None, working_memory: int | str | None = None
+) -> Autocorr[PermStats | None]: ...
+def morans_i(
+    graph: GraphLike, x: ValuesLike, /, *, n_perms: int = 0, rng: RNGLike | SeedLike | None = None, working_memory: int | str | None = None
+) -> Autocorr[PermStats | None]:
     r"""Compute Moran’s I of every feature over a graph, optionally with a permutation null.
 
     Parameters
@@ -53,6 +59,17 @@ def morans_i(graph: GraphLike, x: ValuesLike, /, *, n_perms: int = 0, rng: RNGLi
         Seed or generator. :func:`numpy.random.default_rng` draws one key per permutation,
         and each permutation is generated from its key alone.
         ``None`` draws fresh entropy, so pass a seed for reproducible nulls.
+    working_memory
+        Bytes for the buffers that a larger budget makes faster, as an int or a string such as ``"2GiB"`` or ``"1.5GB"``
+        (SI units are powers of 1000, IEC units powers of 1024, as in :func:`dask.utils.parse_bytes`).
+        Half of it holds the dense column block (at most 384 MiB, and at least one column),
+        the rest a batch of permutations (at most 128, and at least one):
+        two int32 per cell for each permutation and its inverse, and the dense kernels’ partial sums.
+        Memory needed at any budget comes on top: the values, the graph and its prepared copy, the per-feature arrays
+        and outputs, and the sparse kernels’ scratch (one value per cell and thread).
+        For example, Moran’s I of 100 genes on 8.7M cells with 16 threads peaks at 4.0 GiB without permutations,
+        at 4.5 GiB with 100 permutations and ``"1GiB"``, and at 10 GiB with ``None``.
+        ``None`` uses blocks of 384 MiB and batches of 128 (about 1 KiB per cell). Results don’t depend on it.
 
     Returns
     -------
@@ -72,14 +89,20 @@ def morans_i(graph: GraphLike, x: ValuesLike, /, *, n_perms: int = 0, rng: RNGLi
     """
     from ._autocorr import autocorr_
 
-    return autocorr_(graph, x, geary=False, n_perms=n_perms, rng=rng, explicit=None)
+    return autocorr_(graph, x, geary=False, n_perms=n_perms, rng=rng, working_memory=working_memory, explicit=None)
 
 
 @overload
-def gearys_c(graph: GraphLike, x: ValuesLike, /, *, n_perms: Literal[0] = 0, rng: RNGLike | SeedLike | None = None) -> Autocorr[None]: ...
+def gearys_c(
+    graph: GraphLike, x: ValuesLike, /, *, n_perms: Literal[0] = 0, rng: RNGLike | SeedLike | None = None, working_memory: int | str | None = None
+) -> Autocorr[None]: ...
 @overload
-def gearys_c(graph: GraphLike, x: ValuesLike, /, *, n_perms: int, rng: RNGLike | SeedLike | None = None) -> Autocorr[PermStats | None]: ...
-def gearys_c(graph: GraphLike, x: ValuesLike, /, *, n_perms: int = 0, rng: RNGLike | SeedLike | None = None) -> Autocorr[PermStats | None]:
+def gearys_c(
+    graph: GraphLike, x: ValuesLike, /, *, n_perms: int, rng: RNGLike | SeedLike | None = None, working_memory: int | str | None = None
+) -> Autocorr[PermStats | None]: ...
+def gearys_c(
+    graph: GraphLike, x: ValuesLike, /, *, n_perms: int = 0, rng: RNGLike | SeedLike | None = None, working_memory: int | str | None = None
+) -> Autocorr[PermStats | None]:
     """Compute Geary’s C of every feature over a graph, optionally with a permutation null.
 
     Parameters and result as in :func:`morans_i`.
@@ -96,19 +119,43 @@ def gearys_c(graph: GraphLike, x: ValuesLike, /, *, n_perms: int = 0, rng: RNGLi
     """
     from ._autocorr import autocorr_
 
-    return autocorr_(graph, x, geary=True, n_perms=n_perms, rng=rng, explicit=None)
+    return autocorr_(graph, x, geary=True, n_perms=n_perms, rng=rng, working_memory=working_memory, explicit=None)
 
 
 @overload
 def cross(
-    graph: GraphLike, x: ValuesLike, y: ValuesLike, /, *, n_perms: Literal[0] = 0, rng: RNGLike | SeedLike | None = None, analytic: bool = False
+    graph: GraphLike,
+    x: ValuesLike,
+    y: ValuesLike,
+    /,
+    *,
+    n_perms: Literal[0] = 0,
+    rng: RNGLike | SeedLike | None = None,
+    analytic: bool = False,
+    working_memory: int | str | None = None,
 ) -> Cross[None]: ...
 @overload
 def cross(
-    graph: GraphLike, x: ValuesLike, y: ValuesLike, /, *, n_perms: int, rng: RNGLike | SeedLike | None = None, analytic: bool = False
+    graph: GraphLike,
+    x: ValuesLike,
+    y: ValuesLike,
+    /,
+    *,
+    n_perms: int,
+    rng: RNGLike | SeedLike | None = None,
+    analytic: bool = False,
+    working_memory: int | str | None = None,
 ) -> Cross[PermStats | None]: ...
 def cross(
-    graph: GraphLike, x: ValuesLike, y: ValuesLike, /, *, n_perms: int = 0, rng: RNGLike | SeedLike | None = None, analytic: bool = False
+    graph: GraphLike,
+    x: ValuesLike,
+    y: ValuesLike,
+    /,
+    *,
+    n_perms: int = 0,
+    rng: RNGLike | SeedLike | None = None,
+    analytic: bool = False,
+    working_memory: int | str | None = None,
 ) -> Cross[PermStats | None]:
     r"""Compute the bivariate sum :math:`\sum_{ij} w_{ij} x_{ik} y_{jk}` of every column pair k, optionally with a null.
 
@@ -125,6 +172,8 @@ def cross(
         float32 is read without conversion.
     n_perms, rng
         As in :func:`morans_i`.
+    working_memory
+        As in :func:`morans_i`; the dense column blocks of x and y share its half.
     analytic
         Also compute the sum’s exact mean and variance over all permutations of the cells
         (an analytic z-score is ``(cross - cross_expected) / sqrt(cross_var_rand)``).
@@ -136,4 +185,4 @@ def cross(
     """
     from ._autocorr import cross_
 
-    return cross_(graph, x, y, n_perms=n_perms, rng=rng, analytic=analytic, explicit=None)
+    return cross_(graph, x, y, n_perms=n_perms, rng=rng, analytic=analytic, working_memory=working_memory, explicit=None)

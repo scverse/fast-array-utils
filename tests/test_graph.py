@@ -18,7 +18,7 @@ from fast_array_utils.graph import cross, gearys_c, morans_i  # noqa: E402
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from typing import Literal
 
     from numpy.typing import NDArray
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
     from fast_array_utils import types
     from fast_array_utils.graph import Autocorr, PermStats
-    from fast_array_utils.typing import CpuArray, GraphLike, ValuesLike
+    from fast_array_utils.typing import CpuArray, GraphLike, RNGLike, SeedLike, ValuesLike
     from testing.fast_array_utils import ArrayType
 
 
@@ -34,6 +34,8 @@ STATISTICS: dict[Literal["morans_i", "gearys_c"], Callable[..., Autocorr[PermSta
 
 RTOL = 1e-6
 """Observed statistics: relative to max(|value|, 1e-3) times the feature’s condition number κ."""
+WORKING_MEMORY: list[int | str | None] = [None, 1, "40kB", "200 kb", "1MB", "1GiB"]
+"""Budgets from one permutation per batch and one column per block up to the defaults, for 2000 cells."""
 
 
 # Data
@@ -233,27 +235,39 @@ def test_same_rng_same_result() -> None:
     assert a.perm.mean.tobytes() != c.perm.mean.tobytes()
 
 
-def test_byte_identical_across_threads() -> None:
+def test_byte_identical_across_threads_and_memory(monkeypatch: pytest.MonkeyPatch) -> None:
     import numba
 
-    if numba.config.NUMBA_NUM_THREADS < 2:
-        pytest.skip("needs at least 2 threads")
+    from fast_array_utils.graph import _autocorr
+
+    batches: set[int] = set()
+    perm_batches = _autocorr.perm_batches
+
+    def spy(
+        n_perms: int, rng: RNGLike | SeedLike | None, position: NDArray[np.int32], explicit: NDArray[np.integer] | None, batch: int
+    ) -> Iterator[NDArray[np.int32]]:
+        batches.add(batch)
+        return perm_batches(n_perms, rng, position, explicit, batch)
+
+    monkeypatch.setattr(_autocorr, "perm_batches", spy)
     g, x = knn_graph(2000), features(2000)
-    outs = []
+    outs = set()
     default = numba.get_num_threads()
     try:
-        for threads in (1, min(4, numba.config.NUMBA_NUM_THREADS)):
+        for threads, wm in itertools.product(sorted({1, min(4, numba.config.NUMBA_NUM_THREADS)}), WORKING_MEMORY):
             numba.set_num_threads(threads)
-            m = morans_i(g, sparse.csr_matrix(x), n_perms=30, rng=1)
-            gc = gearys_c(g, x, n_perms=30, rng=1)
-            c = cross(g, x, x[::-1].copy(), n_perms=10, rng=1, analytic=True)
+            m = morans_i(g, sparse.csr_matrix(x), n_perms=30, rng=1, working_memory=wm)
+            gc = gearys_c(g, x, n_perms=30, rng=1, working_memory=wm)
+            c = cross(g, x, x[::-1].copy(), n_perms=10, rng=1, analytic=True, working_memory=wm)
             assert m.perm is not None
             assert gc.perm is not None
             assert c.perm is not None
-            outs.append(np.concatenate([m.statistic, gc.statistic, m.perm.mean, gc.perm.var, m.perm.count_ge.astype(float), c.cross, c.perm.mean]).tobytes())
+            perm = (m.perm.mean, m.perm.var, gc.perm.mean, gc.perm.var, m.perm.count_ge, gc.perm.count_le, c.perm.mean, c.perm.var)
+            outs.add(np.concatenate([m.statistic, gc.statistic, c.cross, *(a.astype(float) for a in perm)]).tobytes())
     finally:
         numba.set_num_threads(default)
-    assert outs[0] == outs[1]
+    assert len(outs) == 1
+    assert {1, 128} < batches  # one permutation per batch, the default, and sizes in between
 
 
 def test_concurrent_calls_deterministic() -> None:
@@ -333,11 +347,11 @@ def test_constant_and_nan_features(to_values: Callable[[NDArray[np.float64]], Va
 
 def test_permutation_rows_uniform() -> None:
     """Every position is equally likely for every cell (χ² over 10⁵ shuffles of 8 cells)."""
-    from fast_array_utils.graph._permutations import perm_batches
+    from fast_array_utils.graph._permutations import PERM_BATCH, perm_batches
 
     n, n_perms = 8, 100_000
     counts = np.zeros((n, n))
-    for rows in perm_batches(n_perms, 0, np.arange(n, dtype=np.int32), None):
+    for rows in perm_batches(n_perms, 0, np.arange(n, dtype=np.int32), None, PERM_BATCH):
         assert (np.sort(rows, axis=1) == np.arange(n)).all()
         for c in range(n):
             counts[c] += np.bincount(rows[:, c], minlength=n)
@@ -350,7 +364,8 @@ def test_batches_independent_of_batching() -> None:
     from fast_array_utils.graph import _permutations as perm
 
     pos = np.arange(500, dtype=np.int32)
-    whole = np.vstack([b.copy() for b in perm.perm_batches(300, 5, pos, None)])
+    whole = np.vstack([b.copy() for b in perm.perm_batches(300, 5, pos, None, perm.PERM_BATCH)])
+    np.testing.assert_array_equal(np.vstack([b.copy() for b in perm.perm_batches(300, 5, pos, None, 7)]), whole)
     keys = np.random.default_rng(5).integers(0, perm.KEY_LIMIT, size=300, dtype=np.int64).view(np.uint64)
     one = np.empty((1, 500), np.int32)
     for p in (0, 127, 128, 299):
@@ -465,6 +480,53 @@ def test_invalid_type(graph: GraphLike, x: ValuesLike, n_perms: int, match: str)
         morans_i(graph, x, n_perms=n_perms)
     with pytest.raises(TypeError, match=match):
         cross(graph, x, x, n_perms=n_perms)
+
+
+@pytest.mark.parametrize(
+    ("size", "expected"),
+    [
+        (1, 1),
+        (2**40, 2**40),
+        ("512", 512),
+        ("3B", 3),
+        ("1kB", 10**3),
+        ("1KB", 10**3),
+        ("1KiB", 2**10),
+        ("1.5GB", 15 * 10**8),
+        (" 2 gib ", 2**31),
+        (".5MiB", 2**19),
+        ("1mb", 10**6),
+        ("1TB", 10**12),
+        ("1TiB", 2**40),
+    ],
+)
+def test_working_memory_parsed(size: int | str, expected: int) -> None:
+    from fast_array_utils._validation import parse_bytes
+
+    assert parse_bytes(size) == expected
+
+
+@pytest.mark.parametrize(
+    ("size", "error"),
+    [
+        pytest.param(0, ValueError, id="zero"),
+        pytest.param(-1, ValueError, id="negative"),
+        pytest.param("-1GB", ValueError, id="negative-str"),
+        pytest.param("0.1B", ValueError, id="below-one-byte"),
+        pytest.param("", ValueError, id="empty"),
+        pytest.param("GB", ValueError, id="no-number"),
+        pytest.param("1 GiBs", ValueError, id="unknown-unit"),
+        pytest.param("1e9", ValueError, id="exponent"),
+        pytest.param(True, TypeError, id="bool"),
+        pytest.param(1.5, TypeError, id="float"),
+    ],
+)
+def test_invalid_working_memory(size: int | str, error: type[Exception]) -> None:
+    g, x = knn_graph(50), features(50)
+    with pytest.raises(error, match="working_memory"):
+        morans_i(g, x, working_memory=size)
+    with pytest.raises(error, match="working_memory"):
+        cross(g, x, x, working_memory=size)
 
 
 def test_cross_columns_differ() -> None:

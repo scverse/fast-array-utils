@@ -24,7 +24,7 @@ __all__ = ["PERM_BATCH", "TIE_RTOL", "NullSums", "perm_batches"]
 
 
 PERM_BATCH = 128
-"""Permutations generated, summed and reduced together (fixed, so the running sums don’t depend on threads)."""
+"""Permutations generated and summed together (fewer if ``working_memory`` is small)."""
 TIE_RTOL = 1e-10
 """A permuted value within this tolerance of the observed one, relative to its absolute terms, is a tie."""
 KEY_LIMIT = 2**63
@@ -71,27 +71,30 @@ def _random_perms(keys: NDArray[np.uint64], position: NDArray[np.int32], out: ND
 
 
 def perm_batches(
-    n_perms: int, rng: RNGLike | SeedLike | None, position: NDArray[np.int32], explicit: NDArray[np.integer] | None
+    n_perms: int, rng: RNGLike | SeedLike | None, position: NDArray[np.int32], explicit: NDArray[np.integer] | None, batch: int
 ) -> Iterator[NDArray[np.int32]]:
-    """Yield permutation rows (cell → graph position), PERM_BATCH at a time.
+    """Yield permutation rows (cell → graph position), ``batch`` at a time.
 
     ``default_rng(rng)`` draws one 64-bit key per permutation, and a kernel shuffles each row from its key.
     ``explicit`` rows (cell c → ``explicit[p, c]``, for tests that pin another stream) replace the keys.
     """
     if explicit is not None:
-        for first in range(0, explicit.shape[0], PERM_BATCH):
-            yield position[explicit[first : first + PERM_BATCH]]
+        for first in range(0, explicit.shape[0], batch):
+            yield position[explicit[first : first + batch]]
         return
     keys = np.random.default_rng(rng).integers(0, KEY_LIMIT, size=n_perms, dtype=np.int64).view(np.uint64)
-    buf = np.empty((min(PERM_BATCH, n_perms), position.shape[0]), np.int32)
-    for first in range(0, n_perms, PERM_BATCH):
-        batch = keys[first : first + PERM_BATCH]
-        _random_perms(batch, position, buf[: len(batch)])
-        yield buf[: len(batch)]
+    buf = np.empty((min(batch, n_perms), position.shape[0]), np.int32)
+    for first in range(0, n_perms, batch):
+        batch_keys = keys[first : first + batch]
+        _random_perms(batch_keys, position, buf[: len(batch_keys)])
+        yield buf[: len(batch_keys)]
 
 
 class NullSums:
-    """Running reduction of one statistic’s permutation null against its observed values, batch by batch."""
+    """Running reduction of one statistic’s permutation null against its observed values, batch by batch.
+
+    The sums add one permutation at a time, so they don’t depend on the batch size.
+    """
 
     def __init__(self, observed: NDArray[np.float64], scale: NDArray[np.float64]) -> None:
         self.observed = observed
@@ -107,8 +110,9 @@ class NullSums:
         d = sims - self.observed
         tie = np.abs(d) <= self.tol
         with np.errstate(invalid="ignore"):
-            self.sum_d += d.sum(0)
-            self.sum_d2 += (d * d).sum(0)
+            for row in d:
+                self.sum_d += row
+                self.sum_d2 += row * row
         self.ge += ((d > 0) | tie).sum(0)
         self.le += ((d < 0) | tie).sum(0)
         self.abs_ge += (np.abs(sims) >= self.abs_floor).sum(0)
