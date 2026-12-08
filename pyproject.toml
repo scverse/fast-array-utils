@@ -65,6 +65,7 @@ typecheck = [
   "mypy",
   "scipy-stubs",
   "scverse-doc",
+  "types-pyyaml",
 ]
 
 [tool.hatch]
@@ -137,8 +138,8 @@ lint.ignore = [
   "S101",    # asserts are fine
   "TID252",  # relative imports are fine
 ]
-# No __init__.py in scripts and docs
-lint.per-file-ignores."ci/**/*.py" = [ "INP001" ]
+# No __init__.py in scripts and docs, scripts may print
+lint.per-file-ignores."ci/**/*.py" = [ "INP001", "T201" ]
 lint.per-file-ignores."docs/**/*.py" = [ "INP001" ]
 # Shadows builtins like `sum`
 lint.per-file-ignores."src/**/stats/*.py" = [ "A001", "A004" ]
