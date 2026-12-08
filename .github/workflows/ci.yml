@@ -20,29 +20,15 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       envs: ${{ steps.get-envs.outputs.envs }}
-      pythons: ${{ steps.get-pythons.outputs.pythons }}
-      latest-full: ${{ steps.get-pythons.outputs.latest-full }}
+      pythons: ${{ steps.get-envs.outputs.pythons }}
+      latest-full: ${{ steps.get-envs.outputs.latest-full }}
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0, filter: "blob:none" }
       - uses: astral-sh/setup-uv@v10.4.0
-      - name: Get test environments
+      - name: Get test environments and check codecov.yml
         id: get-envs
-        run: |
-          ENVS_JSON=$(
-            FORCE_COLOR= uvx hatch env show --json |
-            jq -c 'to_entries | map(select(.key | startswith("hatch-test")) | { name: .key, python: .value.python })'
-          )
-          echo "envs=$ENVS_JSON" | tee $GITHUB_OUTPUT
-      - name: Get python versions
-        id: get-pythons
-        env:
-          ENVS_JSON: ${{ steps.get-envs.outputs.envs }}
-        run: |
-          PYTHONS_JSON=$(echo "$ENVS_JSON" | jq -c 'map(.python) | unique')
-          echo "pythons=$PYTHONS_JSON" | tee $GITHUB_OUTPUT
-          LATEST_FULL_JSON=$(echo "$ENVS_JSON" | jq -c 'map(select(.name | endswith("-full"))) | max_by(.python | split(".") | map(tonumber))')
-          echo "latest-full=$LATEST_FULL_JSON" | tee -a $GITHUB_OUTPUT
+        run: uv run ci/get-envs.py
   test:
     name: Tests
     needs: get-environments
@@ -62,8 +48,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: ${{ matrix.env.python }}
-      # https://github.com/pypa/hatch/pull/2382
-      - run: uv tool install git+https://github.com/pypa/hatch.git@ed8e30bebf98f2fe4d70c18a32a50a8160c391cb
+      - run: uv tool install hatch
       - name: create environment
         run: hatch -v env create ${{ matrix.env.name }}
       - name: run tests with coverage
