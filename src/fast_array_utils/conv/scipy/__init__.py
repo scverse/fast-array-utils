@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 from warnings import warn
 
 import numpy as np
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from ... import types
 
 
-__all__ = ["to_dense"]
+__all__ = ["to_csc", "to_dense"]
 
 
 def to_dense(x: types.spmatrix | types.sparray, order: Literal["C", "F"] = "C") -> NDArray[np.generic]:
@@ -53,3 +53,32 @@ def to_dense(x: types.spmatrix | types.sparray, order: Literal["C", "F"] = "C") 
     else:  # pragma: no cover
         out = x.toarray(order=order)
     return out
+
+
+def to_csc(x: types.CSBase, /) -> types.csc_matrix | types.csc_array:
+    """Convert a CSR matrix or array to CSC in parallel, with the same result as ``x.tocsc()``.
+
+    The result is the same for any number of threads. CSC input is returned as it is.
+    Without numba, it calls ``x.tocsc()``.
+
+    Parameters
+    ----------
+    x
+        A scipy CSR or CSC matrix or array.
+
+    Returns
+    -------
+    A CSC matrix for a matrix, a CSC array for an array.
+    """
+    if x.format == "csc":
+        return cast("types.csc_matrix | types.csc_array", x)
+    try:
+        from ._to_csc import csr_to_csc
+    except ImportError:
+        warn("numba is not installed; falling back to slow conversion", RuntimeWarning, stacklevel=2)
+        return x.tocsc()
+
+    from ... import types
+
+    cls = types.csc_array if isinstance(x, types.sparray) else types.csc_matrix
+    return cls(csr_to_csc(x), shape=x.shape)
