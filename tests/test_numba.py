@@ -336,3 +336,31 @@ def test_fork_after_omp() -> None:
     assert result.returncode == 0, result.stderr
     assert "fork after numba launched the omp threading layer" in result.stderr
     assert "NUMBA_THREADING_LAYER=forksafe" in result.stderr
+
+
+@pytest.mark.parametrize("dtype", [np.int32, np.int64, np.float64])
+@pytest.mark.parametrize("n", [0, 1, 2, 1000])
+def test_shuffle_matches_numpy(dtype: type[np.number], n: int) -> None:
+    ours, theirs = np.arange(n).astype(dtype), np.arange(n).astype(dtype)
+    rng_ours, rng_theirs = np.random.default_rng(7), np.random.default_rng(7)
+    fa_numba.shuffle(rng_ours, ours)
+    rng_theirs.shuffle(theirs)
+    np.testing.assert_array_equal(ours, theirs)
+    assert rng_ours.random() == rng_theirs.random()  # same number of draws
+
+
+def test_shuffle_in_njit() -> None:
+    shuffle = fa_numba.shuffle
+
+    @numba.njit
+    def shuffle_rows(rngs: list[np.random.Generator], out: NDArray[np.int64]) -> None:
+        for i in range(out.shape[0]):
+            shuffle(rngs[i], out[i])
+
+    rngs = np.random.default_rng(3).spawn(4)
+    out = np.tile(np.arange(50), (4, 1))
+    shuffle_rows(numba.typed.List(rngs), out)
+    for row, gen in zip(out, np.random.default_rng(3).spawn(4), strict=True):
+        ref = np.arange(50)
+        gen.shuffle(ref)
+        np.testing.assert_array_equal(row, ref)

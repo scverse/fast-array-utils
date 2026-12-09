@@ -22,8 +22,10 @@ from typing import TYPE_CHECKING, Literal, cast, overload
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from ._shuffle import shuffle
 
-__all__ = ["TheadingCategory", "ThreadingLayer", "njit"]
+
+__all__ = ["TheadingCategory", "ThreadingLayer", "njit", "shuffle"]
 
 
 type TheadingCategory = Literal["default", "safe", "threadsafe", "forksafe"]
@@ -137,3 +139,12 @@ def _copy_function[F: FunctionType](f: F, **overrides: object) -> F:
     for key, value in overrides.items():
         setattr(new, key, value)
     return new
+
+
+def __getattr__(name: str) -> object:
+    if name == "shuffle":  # needs numba, which this module doesn’t import
+        from ._shuffle import shuffle
+
+        return shuffle
+    msg = f"module {__name__!r} has no attribute {name!r}"
+    raise AttributeError(msg)
