@@ -306,4 +306,3 @@ def autocorr_(
     for perms in perm_batches(n_perms, rng, g.position, batch):
         null.add(_statistic(g, values, moments, perms, geary=geary, observed=False, with_abs=False, block_bytes=block_bytes)[0])
     return Autocorr(stat, expected, var, null.stats())
-

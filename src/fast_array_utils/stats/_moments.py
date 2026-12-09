@@ -152,4 +152,3 @@ def dense_moments(x: NDArray[np.floating]) -> Moments:
     top = np.where(zeros > 0, np.maximum(top, 0.0), top)
     bottom = np.where(zeros > 0, np.minimum(bottom, 0.0), bottom)
     return Moments(mean, m2, m4, (count == 0) | (top == bottom), count.astype(np.int64))
-

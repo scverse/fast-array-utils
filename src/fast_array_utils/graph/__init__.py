@@ -165,4 +165,3 @@ def gearys_c(
     from ._autocorr import autocorr_
 
     return autocorr_(graph, x, geary=True, n_perms=n_perms, rng=rng, working_memory=working_memory, progress=progress)
-

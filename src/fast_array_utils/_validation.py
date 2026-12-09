@@ -22,7 +22,6 @@ def validate_axis(ndim: int, axis: int | None) -> None:
         raise NotImplementedError(msg)
 
 
-
 def validate_bytes(size: int) -> int:
     """Return ``working_memory`` as an int number of bytes, at least 1."""
     if isinstance(size, bool):

@@ -66,4 +66,3 @@ class Autocorr[P: PermStats | None]:
     """Its variance under randomization per feature (uses each feature’s kurtosis)."""
     perm: P
     """Its permutation null (``None`` without permutations)."""
-
