@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 from warnings import warn
 
 import numpy as np
@@ -71,7 +71,7 @@ def to_csc(x: types.CSBase, /) -> types.csc_matrix | types.csc_array:
     A CSC matrix for a matrix, a CSC array for an array.
     """
     if x.format == "csc":
-        return cast("types.csc_matrix | types.csc_array", x)
+        return x
     try:
         from ._to_csc import csr_to_csc
     except ImportError:
