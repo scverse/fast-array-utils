@@ -350,6 +350,8 @@ def test_shuffle_matches_numpy(dtype: type[np.number], n: int) -> None:
 
 
 def test_shuffle_in_njit() -> None:
+    from numba.typed import List
+
     shuffle = fa_numba.shuffle
 
     @numba.njit
@@ -359,7 +361,7 @@ def test_shuffle_in_njit() -> None:
 
     rngs = np.random.default_rng(3).spawn(4)
     out = np.tile(np.arange(50), (4, 1))
-    shuffle_rows(numba.typed.List(rngs), out)
+    shuffle_rows(List(rngs), out)
     for row, gen in zip(out, np.random.default_rng(3).spawn(4), strict=True):
         ref = np.arange(50)
         gen.shuffle(ref)
