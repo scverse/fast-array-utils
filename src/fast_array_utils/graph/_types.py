@@ -10,12 +10,12 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
 
-__all__ = ["Autocorr", "Cross", "PermStats"]
+__all__ = ["Autocorr", "PermStats"]
 
 
 @dataclass(frozen=True)
 class PermStats:
-    """Permutation null of one statistic, reduced per feature (or column pair).
+    """Permutation null of one statistic, reduced per feature.
 
     Counts compare each permuted value with the observed one.
     A permuted value within a relative tolerance of 1e-10 of the observed one
@@ -38,8 +38,9 @@ class PermStats:
     count_abs_ge: NDArray[np.int64]
     """``|permuted| ≥ |observed|``, ties of the absolute values included (so ``-observed`` counts).
 
-    The null is folded at 0, so this is a two-sided count only for a statistic whose null is centred at 0
-    (such as :func:`~fast_array_utils.graph.cross` on standardised values). For Geary’s C it equals ``count_ge``.
+    The null is folded at 0, so this is a two-sided count for a null centred at 0,
+    which holds approximately for Moran’s I with many cells (its expectation is :math:`-1/(n-1)`).
+    For Geary’s C it equals ``count_ge``.
     """
     n_ties: NDArray[np.int64]
     """Permuted values within the tie tolerance of the observed one."""
@@ -66,19 +67,3 @@ class Autocorr[P: PermStats | None]:
     perm: P
     """Its permutation null (``None`` without permutations)."""
 
-
-@dataclass(frozen=True)
-class Cross[P: PermStats | None]:
-    r"""The bivariate sum :math:`\sum_{ij} w_{ij} x_{ik} y_{jk}` per column pair :math:`k`, and optionally its null and moments."""
-
-    cross: NDArray[np.float64]
-    """The sum per column pair."""
-    perm: P
-    """Its permutation null (``None`` without permutations)."""
-    cross_expected: NDArray[np.float64] | None = None
-    """Its exact mean over all permutations of the cells (with ``analytic=True``; self-loops included)."""
-    cross_var_rand: NDArray[np.float64] | None = None
-    """Its exact variance over all permutations of the cells (with ``analytic=True``).
-
-    Computed as :math:`E[S^2] - E[S]^2`, so a variance near 0 can come out slightly negative from rounding.
-    """

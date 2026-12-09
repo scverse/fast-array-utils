@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 import numba
 import numpy as np
-from numba.np.random.random_methods import random_interval
 from numba.typed import List
 
 from ..numba import njit
@@ -33,31 +32,18 @@ TIE_RTOL = 1e-10
 
 @njit
 def _random_perms(rngs: List[np.random.Generator], position: NDArray[np.int32], out: NDArray[np.int32]) -> None:
-    """Fill ``out[b]`` with ``position`` shuffled by ``rngs[b]``, exactly as ``rngs[b].shuffle`` does.
-
-    Fisher-Yates with NumPy’s bounded draws, so each row depends on its generator only, never on the threads or the batching.
-    """
+    """Fill ``out[b]`` with ``position`` shuffled by ``rngs[b]``, so each row depends on its generator only, never on the threads or the batching."""
     for b in numba.prange(out.shape[0]):
         row = out[b]
         row[:] = position
-        bits = rngs[np.intp(b)].bit_generator  # prange indices are unsigned, typed lists take intp
-        for i in range(row.shape[0] - 1, 0, -1):
-            j = np.intp(random_interval(bits, np.uint64(i)))
-            row[i], row[j] = row[j], row[i]
+        rngs[np.intp(b)].shuffle(row)  # prange indices are unsigned, typed lists take intp
 
 
-def perm_batches(
-    n_perms: int, rng: RNGLike | SeedLike | None, position: NDArray[np.int32], explicit: NDArray[np.integer] | None, batch: int
-) -> Iterator[NDArray[np.int32]]:
+def perm_batches(n_perms: int, rng: RNGLike | SeedLike | None, position: NDArray[np.int32], batch: int) -> Iterator[NDArray[np.int32]]:
     """Yield permutation rows (cell → graph position), ``batch`` at a time.
 
     ``default_rng(rng)`` spawns one generator per permutation, and a kernel shuffles each row with its generator.
-    ``explicit`` rows (cell c → ``explicit[p, c]``, for tests that pin another stream) replace the generators.
     """
-    if explicit is not None:
-        for first in range(0, explicit.shape[0], batch):
-            yield position[explicit[first : first + batch]]
-        return
     parent = np.random.default_rng(rng)
     buf = np.empty((min(batch, n_perms), position.shape[0]), np.int32)
     for first in range(0, n_perms, batch):

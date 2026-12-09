@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-"""Moran’s I, Geary’s C and the bivariate sum: input handling, the dense / sparse split and the null loop."""
+"""Moran’s I and Geary’s C: input handling, the dense / sparse split and the null loop."""
 
 from __future__ import annotations
 
@@ -12,14 +12,13 @@ import numpy as np
 from scipy import sparse
 
 from .. import types
-from .._validation import parse_bytes
-from ._cross import cross_moments
+from .._validation import validate_bytes
+from ..stats._moments import csc_moments, dense_moments
 from ._graph import KERNEL_FLOATS, prepare_graph
-from ._kernels import GEARY, L2, N_SUMS, Q_ABS, Q, block_from_csc, block_from_dense, dense_observed, dense_permuted, inverse, sparse_sums, sum_chunks
-from ._moments import analytic_moments, csc_moments, dense_moments
+from ._kernels import GEARY, L2, N_SUMS, Q, block_from_csc, block_from_dense, dense_observed, dense_permuted, inverse, sparse_sums, sum_chunks
+from ._moments import analytic_moments
 from ._permutations import PERM_BATCH, NullSums, perm_batches
-from ._transpose import csr_to_csc, is_canonical
-from ._types import Autocorr, Cross
+from ._types import Autocorr
 
 
 if TYPE_CHECKING:
@@ -27,15 +26,15 @@ if TYPE_CHECKING:
 
     from numpy.typing import NDArray
 
+    from ..stats._moments import Moments
     from ..typing import CpuArray, GraphLike, RNGLike, SeedLike, ValuesLike
     from ._graph import Graph
-    from ._moments import Moments
     from ._types import PermStats
 
     type Values = sparse.csc_matrix | NDArray[np.floating]
 
 
-__all__ = ["autocorr_", "cross_"]
+__all__ = ["autocorr_"]
 
 
 DENSE_MIN = 0.10
@@ -69,18 +68,8 @@ def _check_format(a: GraphLike | CpuArray) -> None:
         raise TypeError(msg)
 
 
-def _check_permutations(rows: NDArray[np.integer], n: int) -> None:
-    """Check that explicit permutation rows are 2-D integers, n wide, and each a permutation of ``range(n)``."""
-    if rows.ndim != MATRIX_NDIM or rows.shape[1] != n or not np.issubdtype(rows.dtype, np.integer):
-        msg = f"permutations must be a 2-D integer array with {n} columns, got shape {rows.shape} and dtype {rows.dtype}"
-        raise ValueError(msg)
-    if not (np.sort(rows, axis=1) == np.arange(n)).all():
-        msg = f"every row of permutations must be a permutation of range({n})"
-        raise ValueError(msg)
-
-
-def _check(graph: GraphLike, n_perms: int, explicit: NDArray[np.integer] | None, *arrays: CpuArray) -> int:
-    """Check formats, shapes and permutations before any work; return ``n_perms`` as an int (the explicit rows’ count if given)."""
+def _check(graph: GraphLike, n_perms: int, *arrays: CpuArray) -> int:
+    """Check formats and shapes before any work; return ``n_perms`` as an int."""
     n_perms = operator.index(n_perms)  # rejects floats, even integral ones
     if n_perms < 0:
         msg = f"n_perms must be non-negative, got {n_perms}"
@@ -98,9 +87,6 @@ def _check(graph: GraphLike, n_perms: int, explicit: NDArray[np.integer] | None,
         if len(a.shape) != MATRIX_NDIM or a.shape[0] != n:
             msg = f"values must be 2-D (cells × features) with {n} rows, got shape {a.shape}"
             raise ValueError(msg)
-    if explicit is not None:
-        _check_permutations(explicit, n)
-        return len(explicit)
     return n_perms
 
 
@@ -111,14 +97,11 @@ def _features(x: CpuArray) -> tuple[Values, Moments]:
     (float32 is read as float64 inside the kernels, which is exact). The caller’s arrays are never modified.
     """
     if isinstance(x, types.CSBase):
-        if x.format == "csr" and x.dtype in KERNEL_FLOATS and is_canonical(x):
-            xs = csr_to_csc(x)  # the common case (AnnData's X): one parallel pass, input dtype kept
-        else:
-            xs = sparse.csc_matrix(x, copy=True)
-            if xs.dtype not in KERNEL_FLOATS:
-                xs = sparse.csc_matrix(xs.astype(np.float64))
-            xs.sum_duplicates()  # also sorts the indices
-            xs.eliminate_zeros()
+        xs = sparse.csc_matrix(x, copy=True)
+        if xs.dtype not in KERNEL_FLOATS:
+            xs = sparse.csc_matrix(xs.astype(np.float64))
+        xs.sum_duplicates()  # also sorts the indices
+        xs.eliminate_zeros()
         return xs, csc_moments(xs)
     xd = cast("NDArray[np.floating]", np.ascontiguousarray(x, dtype=x.dtype if x.dtype in KERNEL_FLOATS else np.float64))
     return xd, dense_moments(xd)
@@ -145,19 +128,19 @@ def _blocks(n_cells: int, n_cols: int, itemsize: int, block_bytes: int) -> list[
     return [slice(a, b) for a, b in itertools.pairwise(edges) if b > a]
 
 
-def _budget(working_memory: int | None, n_cells: int, n_arrays: int, itemsize: int) -> tuple[int, int]:
-    """Return the bytes per dense block array and the permutations per batch for a ``working_memory`` budget in bytes.
+def _budget(working_memory: int | None, n_cells: int, itemsize: int) -> tuple[int, int]:
+    """Return the bytes per dense block and the permutations per batch for a ``working_memory`` budget in bytes.
 
-    Without a budget: BLOCK_BYTES and PERM_BATCH. With one, the n_arrays dense blocks share half of it (at most BLOCK_BYTES each),
+    Without a budget: BLOCK_BYTES and PERM_BATCH. With one, the dense block takes half of it (at most BLOCK_BYTES),
     and each permutation in a batch takes its row and inverse (int32 per cell) and the dense partial sums of the widest block.
     """
     if working_memory is None:
         return BLOCK_BYTES, PERM_BATCH
-    block_bytes = min(BLOCK_BYTES, working_memory // 2 // n_arrays)
+    block_bytes = min(BLOCK_BYTES, working_memory // 2)
     n_chunks = -(-n_cells // _row_chunk(n_cells, PERM_BATCH))
     partials = n_chunks * N_SUMS * np.dtype(np.float64).itemsize * _block_width(n_cells, itemsize, block_bytes)
     per_perm = 2 * np.dtype(np.int32).itemsize * n_cells + partials
-    return block_bytes, max(1, min(PERM_BATCH, (working_memory - n_arrays * block_bytes) // per_perm))
+    return block_bytes, max(1, min(PERM_BATCH, (working_memory - block_bytes) // per_perm))
 
 
 def _feature_chunk(n_rows: int, n_feats: int) -> int:
@@ -169,39 +152,32 @@ def _feature_chunk(n_rows: int, n_feats: int) -> int:
 def _dense_sums(
     graph: Graph,
     xb: NDArray[np.floating],
-    yb: NDArray[np.floating],
-    means: tuple[NDArray[np.float64], NDArray[np.float64]],
+    mean: NDArray[np.float64],
     inv: NDArray[np.int32],
     *,
     geary: bool,
     first_observed: bool,
     with_abs: bool,
 ) -> NDArray[np.float64]:
-    """Return the (rows, columns, N_SUMS) sums of one block of paired columns.
+    """Return the (rows, columns, N_SUMS) sums of one block of columns, over the pair graph (each unordered pair once).
 
-    Over the pair graph when xb is yb (each unordered pair once), over W itself otherwise.
     Row 0 goes to :func:`dense_observed` when it is the observed arrangement, the rest to :func:`dense_permuted`.
     """
-    if graph.pairs is not None:
-        g, diag = graph.pairs, graph.diag
-    else:
-        g, diag = graph.w, np.zeros(graph.w.shape[0])
-    xm, ym = means
+    g, diag = graph.pairs, graph.diag
     n_rows, n = inv.shape
     out = np.empty((n_rows, xb.shape[1], N_SUMS))
 
     first = 0
     if first_observed:
         part = np.empty((1, -(-n // _row_chunk(n, 1)), N_SUMS, xb.shape[1]))
-        dense_observed(g.indptr, g.indices, g.data, diag, graph.degree, xb, yb, xm, ym, geary, with_abs, inv[0], part)
+        dense_observed(g.indptr, g.indices, g.data, diag, graph.degree, xb, mean, geary, with_abs, inv[0], part)
         sum_chunks(part, out[:1])
         first = 1
     if n_rows > first:
         rest = inv[first:]
         # chunked as for a full batch, so a permutation’s sums don’t depend on its batch
         part = np.empty((n_rows - first, -(-n // _row_chunk(n, PERM_BATCH)), N_SUMS, xb.shape[1]))
-        centred = bool(xm.any() or ym.any())
-        dense_permuted(g.indptr, g.indices, g.data, diag, graph.degree, xb, yb, xm, ym, centred, rest, part)
+        dense_permuted(g.indptr, g.indices, g.data, diag, graph.degree, xb, mean, rest, part)
         sum_chunks(part, out[first:])
     return out
 
@@ -215,7 +191,6 @@ def _sparse_part(graph: Graph, x: Values, features: NDArray[np.int64], perms: ND
         xs, feats = sparse.csc_matrix(x[:, features]), np.arange(len(features))
         target = np.empty((perms.shape[0], len(features), N_SUMS))
     pg = graph.pairs
-    assert pg is not None
     sparse_sums(pg.indptr, pg.indices, pg.data, graph.diag, graph.degree, xs.indptr, xs.indices, xs.data, feats, perms, chunk, with_abs, target)
     if target is not out:
         out[:, features] = target
@@ -246,7 +221,7 @@ def _dense_part(
         else:
             block_from_dense(x, cols, xb)
         m = np.ascontiguousarray(mean[cols])
-        sums = _dense_sums(graph, xb, xb, (m, m), inv, geary=geary, first_observed=first_observed, with_abs=with_abs)
+        sums = _dense_sums(graph, xb, m, inv, geary=geary, first_observed=first_observed, with_abs=with_abs)
         out[:, cols] = sums
         if geary:  # its numerator l2 - 2q, except the observed row, which keeps its direct sum (exact zeros)
             permuted = slice(1, None) if first_observed else slice(None)
@@ -306,21 +281,17 @@ def autocorr_(
     geary: bool,
     n_perms: int,
     rng: RNGLike | SeedLike | None,
-    working_memory: int | str | None,
+    working_memory: int | None,
     progress: Callable[[int], object] | None,
-    explicit: NDArray[np.integer] | None,
 ) -> Autocorr[PermStats | None]:
-    """Compute Moran’s I, or with ``geary`` Geary’s C (see :func:`fast_array_utils.graph.morans_i`).
-
-    ``explicit`` permutation rows (cell c → ``explicit[p, c]``) replace ``n_perms`` and ``rng``.
-    """
+    """Compute Moran’s I, or with ``geary`` Geary’s C (see :func:`fast_array_utils.graph.morans_i`)."""
     xc = _computed(x)
-    n_perms = _check(graph, n_perms, explicit, xc)
-    budget = None if working_memory is None else parse_bytes(working_memory)
+    n_perms = _check(graph, n_perms, xc)
+    budget = None if working_memory is None else validate_bytes(working_memory)
     permuting = n_perms > 0
     g = prepare_graph(graph, permute=permuting)
     values, moments = _features(xc)
-    block_bytes, batch = _budget(budget, values.shape[0], 1, values.dtype.itemsize)
+    block_bytes, batch = _budget(budget, values.shape[0], values.dtype.itemsize)
 
     # phase 1: the observed statistic and its analytic moments
     observed = _statistic(g, values, moments, g.position[None], geary=geary, observed=True, with_abs=permuting, block_bytes=block_bytes)
@@ -332,61 +303,7 @@ def autocorr_(
 
     # phase 2: the permutation null, reduced batch by batch
     null = NullSums(stat, scale, progress)
-    for perms in perm_batches(n_perms, rng, g.position, explicit, batch):
+    for perms in perm_batches(n_perms, rng, g.position, batch):
         null.add(_statistic(g, values, moments, perms, geary=geary, observed=False, with_abs=False, block_bytes=block_bytes)[0])
     return Autocorr(stat, expected, var, null.stats())
 
-
-def _as_kernel_dense(x: CpuArray) -> NDArray[np.floating]:
-    """Return dense values in a kernel dtype (float32 stays float32: the kernels read it exactly)."""
-    xd = np.asarray(x.toarray() if isinstance(x, types.CSBase) else x)
-    return xd if xd.dtype in KERNEL_FLOATS else xd.astype(np.float64)
-
-
-def cross_(
-    graph: GraphLike,
-    x: ValuesLike,
-    y: ValuesLike,
-    *,
-    n_perms: int,
-    rng: RNGLike | SeedLike | None,
-    analytic: bool,
-    working_memory: int | str | None,
-    progress: Callable[[int], object] | None,
-    explicit: NDArray[np.integer] | None,
-) -> Cross[PermStats | None]:
-    """Compute the bivariate sum (see :func:`fast_array_utils.graph.cross`)."""
-    xc, yc = _computed(x), _computed(y)
-    n_perms = _check(graph, n_perms, explicit, xc, yc)
-    if xc.shape[1] != yc.shape[1]:
-        msg = f"x and y must have the same number of columns, got {xc.shape[1]} and {yc.shape[1]}"
-        raise ValueError(msg)
-    budget = None if working_memory is None else parse_bytes(working_memory)
-    permuting = n_perms > 0
-    g = prepare_graph(graph, permute=permuting, sums=False)
-    xd, yd = _as_kernel_dense(xc), _as_kernel_dense(yc)
-    itemsize = max(xd.dtype.itemsize, yd.dtype.itemsize)
-    block_bytes, batch = _budget(budget, xd.shape[0], 2, itemsize)
-
-    def sums(perms: NDArray[np.int32], *, observed: bool) -> NDArray[np.float64]:
-        inv = np.empty_like(perms)
-        inverse(perms, inv)
-        out = np.empty((perms.shape[0], xd.shape[1], N_SUMS))
-        for sl in _blocks(xd.shape[0], xd.shape[1], itemsize, block_bytes):
-            xb, yb = np.ascontiguousarray(xd[:, sl]), np.ascontiguousarray(yd[:, sl])
-            zero = np.zeros(xb.shape[1])  # values are used as given (no centring)
-            out[:, sl] = _dense_sums(g, xb, yb, (zero, zero), inv, geary=False, first_observed=observed, with_abs=permuting)
-        return out
-
-    observed = sums(g.position[None], observed=True)[0]
-    q, qa = observed[:, Q], observed[:, Q_ABS]
-    perm = None
-    if permuting:
-        null = NullSums(q, qa, progress)
-        for perms in perm_batches(n_perms, rng, g.position, explicit, batch):
-            null.add(sums(perms, observed=False)[..., Q])
-        perm = null.stats()
-    if not analytic:
-        return Cross(q, perm)
-    mean, var = cross_moments(g.w, xd, yd)
-    return Cross(q, perm, mean, var)

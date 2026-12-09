@@ -12,12 +12,12 @@ from scipy import sparse
 from scipy.sparse.csgraph import reverse_cuthill_mckee
 
 from ..numba import njit
-from ._transpose import csr_to_csc, is_canonical
 
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
+    from .. import types
     from ..typing import GraphLike
 
 
@@ -43,17 +43,17 @@ class Graph:
     position: NDArray[np.int32]
     """Cell c sits at graph position ``position[c]``."""
     degree: NDArray[np.float64]
-    """Row sums + column sums by position (zeros if the sums weren’t computed)."""
+    """Row sums + column sums by position."""
     s0: np.float64
     r"""Sum of the weights."""
     s1: np.float64
     r""":math:`\frac12 \sum_{ij} (w_{ij} + w_{ji})^2`."""
     s2: np.float64
     r""":math:`\sum_i \text{degree}_i^2`."""
-    pairs: sparse.csr_matrix | None
-    """Pair graph S: row i lists j > i with :math:`s_{ij} = w_{ij} + w_{ji}` (``None`` if the sums weren’t computed)."""
+    pairs: sparse.csr_matrix
+    """Pair graph S: row i lists j > i with :math:`s_{ij} = w_{ij} + w_{ji}`."""
     diag: NDArray[np.float64]
-    """:math:`w_{ii}` by position (zeros if the sums weren’t computed)."""
+    """:math:`w_{ii}` by position."""
 
 
 @njit
@@ -167,6 +167,25 @@ def _is_local(g: sparse.csr_matrix) -> bool:
     return bool(np.median(np.abs(g.indices[::step].astype(np.int64) - rows)) <= LOCAL_SPAN)
 
 
+@njit
+def _sorted_rows(ptr: NDArray[np.integer], ind: NDArray[np.integer], ok: NDArray[np.bool_]) -> None:
+    """Set ``ok[i]`` if row i’s indices strictly increase (sorted, no duplicates)."""
+    for i in numba.prange(ptr.shape[0] - 1):
+        good = True
+        for e in range(ptr[i] + 1, ptr[i + 1]):
+            if ind[e] <= ind[e - 1]:
+                good = False
+                break
+        ok[i] = good
+
+
+def is_canonical(x: types.CSBase) -> bool:
+    """Tell whether a compressed matrix has sorted indices and no duplicates, without touching the caller’s object."""
+    ok = np.empty(x.indptr.shape[0] - 1, np.bool_)
+    _sorted_rows(x.indptr, x.indices, ok)
+    return bool(ok.all())
+
+
 def _canonical_csr(graph: GraphLike) -> sparse.csr_matrix:
     """Return the graph as canonical CSR in a kernel dtype, copying only when needed (never modifies the caller’s arrays)."""
     if not sparse.issparse(graph):  # scipy.sparse rejects float16 and non-native byte orders
@@ -202,22 +221,17 @@ def _pair_graph(gs: sparse.csr_matrix, gt: sparse.csc_matrix) -> tuple[sparse.cs
     return sparse.csr_matrix((sdat, sind, sptr), shape=(n, n)), diag
 
 
-def prepare_graph(graph: GraphLike, *, permute: bool, sums: bool = True) -> Graph:
+def prepare_graph(graph: GraphLike, *, permute: bool) -> Graph:
     """Prepare the graph for the kernels.
 
     With permutations and cells in no local order, the cells are relabelled by reverse Cuthill-McKee;
     for the observed values alone, or cells already stored in a local order, it doesn’t repay its cost.
     Wᵀ gives the column sums, the cross terms of S1, and the pair graph.
-    ``sums=False`` (the bivariate sum) skips all of that.
     """
     g = _canonical_csr(graph)
     n = g.shape[0]
     gs, position = _relabel(g) if permute and not _is_local(g) else (g, np.arange(n, dtype=np.int32))
-    if not sums:
-        zero = np.float64(0)
-        return Graph(gs, position, np.zeros(n), zero, zero, zero, None, np.zeros(n))
-
-    gt = csr_to_csc(gs)
+    gt = sparse.csc_matrix(gs)
     rows = np.empty((4, n))
     graph_rows(gs.indptr, gs.indices, gs.data, gt.indptr, gt.indices, gt.data, rows)
     degree = rows[0] + rows[1]

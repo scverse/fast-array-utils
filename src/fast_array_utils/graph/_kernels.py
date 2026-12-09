@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: MPL-2.0
 r"""The summation kernels.
 
-Each kernel returns, per feature (or column pair) and permutation row, the sums the statistics are built from:
+Each kernel returns, per feature and permutation row, the sums the statistics are built from:
 
 .. math::
 
-    q = \sum_{ij} w_{ij} x_i y_j, \quad l_1 = \sum_i x_i d_i, \quad l_2 = \sum_i x_i^2 d_i
+    q = \sum_{ij} w_{ij} x_i x_j, \quad l_1 = \sum_i x_i d_i, \quad l_2 = \sum_i x_i^2 d_i
 
-with :math:`d` = row sums + column sums (``y = x`` for Moran’s I and Geary’s C).
+with :math:`d` = row sums + column sums.
 The last axis of every output holds ``(q, |q| terms, l1, |l1| terms, l2, Geary numerator)``;
 the absolute terms only set the tie tolerance.
 Every parallel task owns fixed output slots and sums in a fixed order, so results don’t depend on the thread count.
@@ -175,19 +175,15 @@ def dense_permuted(  # noqa: PLR0917 (numba: flat positional arguments only)
     diag: NDArray[np.float64],
     degree: NDArray[np.float64],
     xb: NDArray[np.floating],
-    yb: NDArray[np.floating],
     xm: NDArray[np.float64],
-    ym: NDArray[np.float64],
-    centred: bool,  # noqa: FBT001 (numba: flat positional arguments only)
     inv: NDArray[np.int32],
     part: NDArray[np.float64],
 ) -> None:
-    r"""Sum columns of xb paired with columns of yb under permutation rows, per chunk of graph rows.
+    r"""Sum the columns of xb under permutation rows, per chunk of graph rows.
 
     ``part[p, k, :, c]`` = (q, 0, l1, 0, l2, 0) of column c over row chunk k, where graph position i holds cell
-    ``inv[p, i]``, and the graph is W itself (diag = 0) or the pair graph S with W’s diagonal.
-    Values are read in the input dtype and centred in float64 (``float64(v) - mean``), which is exact;
-    ``centred=False`` (zero means) skips the subtraction.
+    ``inv[p, i]``, over the pair graph S with W’s diagonal.
+    Values are read in the input dtype and centred in float64 (``float64(v) - mean``), which is exact.
     Chunks are fixed-size tasks, so the partials (and their ordered sum, :func:`sum_chunks`) don’t depend on threads.
     """
     n_rows, n = inv.shape
@@ -205,19 +201,12 @@ def dense_permuted(  # noqa: PLR0917 (numba: flat positional arguments only)
             d = diag[i]
             for c in range(g):
                 own[c] = np.float64(xb[a, c]) - xm[c]
-                lag[c] = d * (np.float64(yb[a, c]) - ym[c])
-            if centred:
-                for e in range(ptr[i], ptr[i + 1]):
-                    w = dat[e]
-                    r = inv[p, ind[e]]
-                    for c in range(g):
-                        lag[c] += w * (np.float64(yb[r, c]) - ym[c])
-            else:
-                for e in range(ptr[i], ptr[i + 1]):
-                    w = dat[e]
-                    r = inv[p, ind[e]]
-                    for c in range(g):
-                        lag[c] += w * np.float64(yb[r, c])
+                lag[c] = d * (np.float64(xb[a, c]) - xm[c])
+            for e in range(ptr[i], ptr[i + 1]):
+                w = dat[e]
+                r = inv[p, ind[e]]
+                for c in range(g):
+                    lag[c] += w * (np.float64(xb[r, c]) - xm[c])
             di = degree[i]
             for c in range(g):
                 xa = own[c]
@@ -233,21 +222,21 @@ def _row_lag(  # noqa: PLR0917 (numba: flat positional arguments only)
     ind: NDArray[np.integer],
     dat: NDArray[np.float64],
     d: float,
-    yb: NDArray[np.floating],
-    ym: NDArray[np.float64],
+    xb: NDArray[np.floating],
+    xm: NDArray[np.float64],
     pos: NDArray[np.int32],
     i: int,
     lag: NDArray[np.float64],
 ) -> None:
-    """Set ``lag`` to graph row i’s weighted sum of the centred y values, the diagonal term first."""
+    """Set ``lag`` to graph row i’s weighted sum of the centred values, the diagonal term first."""
     a = pos[i]
     for c in range(lag.shape[0]):
-        lag[c] = d * (np.float64(yb[a, c]) - ym[c])
+        lag[c] = d * (np.float64(xb[a, c]) - xm[c])
     for e in range(ptr[i], ptr[i + 1]):
         w = dat[e]
         r = pos[ind[e]]
         for c in range(lag.shape[0]):
-            lag[c] += w * (np.float64(yb[r, c]) - ym[c])
+            lag[c] += w * (np.float64(xb[r, c]) - xm[c])
 
 
 @numba.njit(inline="always", nogil=True, cache=True)
@@ -256,8 +245,8 @@ def _row_lag_abs(  # noqa: PLR0917 (numba: flat positional arguments only)
     ind: NDArray[np.integer],
     dat: NDArray[np.float64],
     d: float,
-    yb: NDArray[np.floating],
-    ym: NDArray[np.float64],
+    xb: NDArray[np.floating],
+    xm: NDArray[np.float64],
     pos: NDArray[np.int32],
     i: int,
     laga: NDArray[np.float64],
@@ -265,12 +254,12 @@ def _row_lag_abs(  # noqa: PLR0917 (numba: flat positional arguments only)
     """As :func:`_row_lag`, summing the terms’ absolute values (for the tie tolerance)."""
     a = pos[i]
     for c in range(laga.shape[0]):
-        laga[c] = abs(d * (np.float64(yb[a, c]) - ym[c]))
+        laga[c] = abs(d * (np.float64(xb[a, c]) - xm[c]))
     for e in range(ptr[i], ptr[i + 1]):
         w = dat[e]
         r = pos[ind[e]]
         for c in range(laga.shape[0]):
-            laga[c] += abs(w * (np.float64(yb[r, c]) - ym[c]))
+            laga[c] += abs(w * (np.float64(xb[r, c]) - xm[c]))
 
 
 @numba.njit(inline="always", nogil=True, cache=True)
@@ -278,19 +267,19 @@ def _row_geary(  # noqa: PLR0917 (numba: flat positional arguments only)
     ptr: NDArray[np.integer],
     ind: NDArray[np.integer],
     dat: NDArray[np.float64],
-    yb: NDArray[np.floating],
-    ym: NDArray[np.float64],
+    xb: NDArray[np.floating],
+    xm: NDArray[np.float64],
     pos: NDArray[np.int32],
     i: int,
     own: NDArray[np.float64],
     gnum: NDArray[np.float64],
 ) -> None:
-    """Add graph row i’s terms :math:`w_{ij} (x_i - y_j)^2` to Geary’s numerator ``gnum``."""
+    """Add graph row i’s terms :math:`w_{ij} (x_i - x_j)^2` to Geary’s numerator ``gnum``."""
     for e in range(ptr[i], ptr[i + 1]):
         w = dat[e]
         r = pos[ind[e]]
         for c in range(own.shape[0]):
-            dd = own[c] - (np.float64(yb[r, c]) - ym[c])
+            dd = own[c] - (np.float64(xb[r, c]) - xm[c])
             gnum[c] += w * dd * dd
 
 
@@ -302,9 +291,7 @@ def dense_observed(  # noqa: PLR0917 (numba: flat positional arguments only)
     diag: NDArray[np.float64],
     degree: NDArray[np.float64],
     xb: NDArray[np.floating],
-    yb: NDArray[np.floating],
     xm: NDArray[np.float64],
-    ym: NDArray[np.float64],
     geary: bool,  # noqa: FBT001 (numba: flat positional arguments only)
     with_abs: bool,  # noqa: FBT001 (numba: flat positional arguments only)
     pos: NDArray[np.int32],
@@ -313,7 +300,7 @@ def dense_observed(  # noqa: PLR0917 (numba: flat positional arguments only)
     r"""Sum the observed arrangement (graph position i holds cell ``pos[i]``), with only the terms the statistic needs.
 
     As :func:`dense_permuted`, except that ``geary`` replaces q by Geary’s numerator summed directly as
-    :math:`\sum w_{ij} (x_i - y_j)^2`, which is exactly 0 when every edge joins equal values (:math:`l_2 - 2q` misses
+    :math:`\sum w_{ij} (x_i - x_j)^2`, which is exactly 0 when every edge joins equal values (:math:`l_2 - 2q` misses
     that by rounding), and ``with_abs`` adds the absolute terms.
     """
     n = pos.shape[0]
@@ -329,11 +316,11 @@ def dense_observed(  # noqa: PLR0917 (numba: flat positional arguments only)
             for c in range(g):
                 own[c] = np.float64(xb[pos[i], c]) - xm[c]
             if geary:
-                _row_geary(ptr, ind, dat, yb, ym, pos, i, own, acc[GEARY])
+                _row_geary(ptr, ind, dat, xb, xm, pos, i, own, acc[GEARY])
             else:
-                _row_lag(ptr, ind, dat, diag[i], yb, ym, pos, i, lag)
+                _row_lag(ptr, ind, dat, diag[i], xb, xm, pos, i, lag)
             if with_abs:
-                _row_lag_abs(ptr, ind, dat, diag[i], yb, ym, pos, i, laga)
+                _row_lag_abs(ptr, ind, dat, diag[i], xb, xm, pos, i, laga)
             di = degree[i]
             for c in range(g):
                 xa = own[c]

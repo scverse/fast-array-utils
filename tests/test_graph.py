@@ -3,18 +3,18 @@ from __future__ import annotations
 
 import itertools
 from concurrent.futures import ThreadPoolExecutor
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import pytest
 
-from testing.fast_array_utils import Flags, autocorr_with_permutations, cross_with_permutations
+from testing.fast_array_utils import Flags
 
 
 pytest.importorskip("numba")
 sparse = pytest.importorskip("scipy.sparse")
 
-from fast_array_utils.graph import cross, gearys_c, morans_i  # noqa: E402
+from fast_array_utils.graph import gearys_c, morans_i  # noqa: E402
 
 
 if TYPE_CHECKING:
@@ -34,7 +34,7 @@ STATISTICS: dict[Literal["morans_i", "gearys_c"], Callable[..., Autocorr[PermSta
 
 RTOL = 1e-6
 """Observed statistics: relative to max(|value|, 1e-3) times the feature’s condition number κ."""
-WORKING_MEMORY: list[int | str | None] = [None, 1, "40kB", "200 kb", "1MB", "1GiB"]
+WORKING_MEMORY: list[int | None] = [None, 1, 40_000, 200_000, 10**6, 2**30]
 """Budgets from one permutation per batch and one column per block up to the defaults, for 2000 cells."""
 
 
@@ -62,10 +62,9 @@ def features(n: int, seed: int = 1) -> NDArray[np.float64]:
     return np.stack([r.normal(size=n), sparse5, sparse30, np.full(n, 2.0), 1e4 + r.normal(size=n)], axis=1)
 
 
-def permutations(n: int, n_perms: int, seed: int) -> NDArray[np.int64]:
-    """Explicit permutation rows (row p moves cell c to position ``rows[p, c]``)."""
-    r = np.random.default_rng(seed)
-    return np.array([r.permutation(n) for _ in range(n_perms)], dtype=np.int64).reshape(n_perms, n)
+def spawned_permutations(n: int, n_perms: int, rng: int) -> NDArray[np.int64]:
+    """Return the cell permutations a call with ``n_perms`` and ``rng`` uses (row p moves cell c to cell ``rows[p, c]``’s place)."""
+    return np.array([gen.permutation(n) for gen in np.random.default_rng(rng).spawn(n_perms)], dtype=np.int64).reshape(n_perms, n)
 
 
 # Float64 brute-force reference
@@ -141,11 +140,11 @@ def test_matches_reference(
     assert relabel == bool((_graph.prepare_graph(g, permute=True).position != np.arange(n)).any())
     x = features(n).astype(dtype) if dtype != np.int64 else np.round(features(n) * 3).astype(dtype)
     x64 = x.astype(np.float64)
-    perms = permutations(n, n_perms, seed=3)
+    perms = spawned_permutations(n, n_perms, 3)
     xa = array_type(x)
     mor, gea = reference(g.toarray(), x64, np.vstack([np.arange(n)[None], perms]))
-    for (statistic, fn), ref in zip(STATISTICS.items(), (mor, gea), strict=True):
-        res = autocorr_with_permutations(g, xa, perms, statistic=statistic) if n_perms else fn(g, xa)
+    for fn, ref in zip(STATISTICS.values(), (mor, gea), strict=True):
+        res = fn(g, xa, n_perms=n_perms, rng=3)
         assert_close(res.statistic, ref[0], x64)
         if n_perms:
             assert_null(res.perm, ref, x64)
@@ -206,6 +205,23 @@ def test_no_edges(statistic: Callable[..., Autocorr[PermStats | None]]) -> None:
     assert np.isnan(statistic(sparse.csr_matrix((20, 20)), features(20), n_perms=5, rng=0).statistic).all()
 
 
+def test_float32_csr_stays_float32(monkeypatch: pytest.MonkeyPatch) -> None:
+    """float32 CSR values reach the kernels as float32 (a float64 copy would double the memory)."""
+    from fast_array_utils.graph import _autocorr
+
+    seen: list[np.dtype[np.floating]] = []
+    csc_moments = _autocorr.csc_moments
+
+    def spy(xs: types.CSBase) -> object:
+        assert isinstance(xs, sparse.csc_matrix)
+        seen.append(xs.dtype)
+        return csc_moments(xs)
+
+    monkeypatch.setattr(_autocorr, "csc_moments", spy)
+    morans_i(knn_graph(50), sparse.csr_matrix(features(50).astype(np.float32)))
+    assert seen == [np.dtype(np.float32)]
+
+
 def test_unsorted_indices_and_explicit_zeros() -> None:
     n = 200
     g, x = knn_graph(n), features(n)
@@ -243,11 +259,9 @@ def test_byte_identical_across_threads_memory_and_progress(monkeypatch: pytest.M
     batches: set[int] = set()
     perm_batches = _autocorr.perm_batches
 
-    def spy(
-        n_perms: int, rng: RNGLike | SeedLike | None, position: NDArray[np.int32], explicit: NDArray[np.integer] | None, batch: int
-    ) -> Iterator[NDArray[np.int32]]:
+    def spy(n_perms: int, rng: RNGLike | SeedLike | None, position: NDArray[np.int32], batch: int) -> Iterator[NDArray[np.int32]]:
         batches.add(batch)
-        return perm_batches(n_perms, rng, position, explicit, batch)
+        return perm_batches(n_perms, rng, position, batch)
 
     monkeypatch.setattr(_autocorr, "perm_batches", spy)
     g, x = knn_graph(2000), features(2000)
@@ -258,12 +272,10 @@ def test_byte_identical_across_threads_memory_and_progress(monkeypatch: pytest.M
             numba.set_num_threads(threads)
             m = morans_i(g, sparse.csr_matrix(x), n_perms=30, rng=1, working_memory=wm, progress=progress)
             gc = gearys_c(g, x, n_perms=30, rng=1, working_memory=wm, progress=progress)
-            c = cross(g, x, x[::-1].copy(), n_perms=10, rng=1, analytic=True, working_memory=wm, progress=progress)
             assert m.perm is not None
             assert gc.perm is not None
-            assert c.perm is not None
-            perm = (m.perm.mean, m.perm.var, gc.perm.mean, gc.perm.var, m.perm.count_ge, gc.perm.count_le, c.perm.mean, c.perm.var)
-            outs.add(np.concatenate([m.statistic, gc.statistic, c.cross, *(a.astype(float) for a in perm)]).tobytes())
+            perm = (m.perm.mean, m.perm.var, gc.perm.mean, gc.perm.var, m.perm.count_ge, gc.perm.count_le)
+            outs.add(np.concatenate([m.statistic, gc.statistic, *(a.astype(float) for a in perm)]).tobytes())
     finally:
         numba.set_num_threads(default)
     assert len(outs) == 1
@@ -281,13 +293,9 @@ def test_byte_identical_across_threads_memory_and_progress(monkeypatch: pytest.M
 )
 def test_progress_calls(n_perms: int, working_memory: int | None, expected: list[int]) -> None:
     g, x = knn_graph(50), features(50)
-    for run in (
-        lambda progress: morans_i(g, x, n_perms=n_perms, rng=0, working_memory=working_memory, progress=progress),
-        lambda progress: cross(g, x, x, n_perms=n_perms, rng=0, working_memory=working_memory, progress=progress),
-    ):
-        calls: list[int] = []
-        run(calls.append)
-        assert calls == expected
+    calls: list[int] = []
+    morans_i(g, x, n_perms=n_perms, rng=0, working_memory=working_memory, progress=calls.append)
+    assert calls == expected
 
 
 def test_concurrent_calls_deterministic() -> None:
@@ -371,7 +379,7 @@ def test_permutation_rows_uniform() -> None:
 
     n, n_perms = 8, 100_000
     counts = np.zeros((n, n))
-    for rows in perm_batches(n_perms, 0, np.arange(n, dtype=np.int32), None, PERM_BATCH):
+    for rows in perm_batches(n_perms, 0, np.arange(n, dtype=np.int32), PERM_BATCH):
         assert (np.sort(rows, axis=1) == np.arange(n)).all()
         for c in range(n):
             counts[c] += np.bincount(rows[:, c], minlength=n)
@@ -385,8 +393,8 @@ def test_rows_are_numpy_shuffles() -> None:
     from fast_array_utils.graph import _permutations as perm
 
     pos = np.random.default_rng(0).permutation(500).astype(np.int32)
-    whole = np.vstack([b.copy() for b in perm.perm_batches(300, 5, pos, None, perm.PERM_BATCH)])
-    np.testing.assert_array_equal(np.vstack([b.copy() for b in perm.perm_batches(300, 5, pos, None, 7)]), whole)
+    whole = np.vstack([b.copy() for b in perm.perm_batches(300, 5, pos, perm.PERM_BATCH)])
+    np.testing.assert_array_equal(np.vstack([b.copy() for b in perm.perm_batches(300, 5, pos, 7)]), whole)
     for p, gen in enumerate(np.random.default_rng(5).spawn(300)):
         row = pos.copy()
         gen.shuffle(row)
@@ -409,58 +417,21 @@ def test_calibration() -> None:
         assert lo <= (p < 0.05).mean() <= hi
 
 
-# The bivariate sum
-
-
-def test_cross_matches_reference() -> None:
-    n = 300
-    g = knn_graph(n)
-    r = np.random.default_rng(5)
-    x, y = r.normal(size=(n, 4)).astype(np.float32), r.normal(size=(n, 4)).astype(np.float32)
-    perms = permutations(n, 15, seed=2)
-    res = cross_with_permutations(g, x, y, perms)
-    w, x64, y64 = g.toarray(), x.astype(np.float64), y.astype(np.float64)
-    sims = []
-    for row in np.vstack([np.arange(n)[None], perms]):
-        xp, yp = np.empty_like(x64), np.empty_like(y64)
-        xp[row], yp[row] = x64, y64
-        sims.append(np.einsum("ij,ik,jk->k", w, xp, yp))
-    assert res.perm is not None
-    np.testing.assert_allclose(res.cross, sims[0], rtol=1e-12, atol=1e-12)
-    np.testing.assert_allclose(res.perm.mean, np.mean(sims[1:], axis=0), rtol=1e-12, atol=1e-12)
-
-
-@pytest.mark.parametrize("n", [1, 2, 3, 6, 7])
-@pytest.mark.parametrize("diagonal", [True, False], ids=["diag", "no-diag"])
-def test_cross_moments_exact(n: int, *, diagonal: bool) -> None:
-    """Analytic mean and variance against all n! permutations (asymmetric W, uncentred columns)."""
-    r = np.random.default_rng(7 + n)
-    w = r.random((n, n)) * (r.random((n, n)) < 0.5)
-    if not diagonal:
-        np.fill_diagonal(w, 0)
-    x, y = r.normal(size=(n, 2)) + np.array([0.0, 3.0]), r.normal(size=(n, 2))
-    res = cross(sparse.csr_matrix(w), x, y, analytic=True)
-    sims = np.array([np.einsum("ij,ik,jk->k", w, x[list(p)], y[list(p)]) for p in itertools.permutations(range(n))])
-    assert res.cross_expected is not None
-    assert res.cross_var_rand is not None
-    np.testing.assert_allclose(res.cross_expected, sims.mean(0), rtol=1e-12, atol=1e-12)
-    np.testing.assert_allclose(res.cross_var_rand, sims.var(0), rtol=1e-10, atol=1e-12)
+# Ties
 
 
 def test_abs_ties_opposite_sign() -> None:
     """A permuted value equal to -observed counts in count_abs_ge (a sign-symmetric null: x = [1, 1, -1, -1] on a chain)."""
     g = sparse.diags([1.0, 1.0], [-1, 1], shape=(4, 4), format="csr")
     x = np.array([[1.0], [1.0], [-1.0], [-1.0]])
-    perms = np.array(list(itertools.permutations(range(4))))
+    perms = spawned_permutations(4, 200, 0)
     sims = np.array([x[np.argsort(row), 0] @ g.toarray() @ x[np.argsort(row), 0] for row in perms])
     assert sorted(set(sims)) == [-6.0, -2.0, 2.0]  # observed 2: -2 is an opposite-sign tie
-    res = cross_with_permutations(g, x, x, perms)
-    mor = autocorr_with_permutations(g, x, perms, statistic="morans_i")
-    assert res.perm is not None
+    mor = morans_i(g, x, n_perms=200, rng=0)
     assert mor.perm is not None
-    assert res.perm.count_abs_ge[0] == mor.perm.count_abs_ge[0] == len(perms)
-    assert res.perm.count_ge[0] == mor.perm.count_ge[0] == (sims >= 2).sum()
-    neg = autocorr_with_permutations(-g, x, perms, statistic="morans_i")  # negative weights: same statistic and ties
+    assert mor.perm.count_abs_ge[0] == len(perms)
+    assert mor.perm.count_ge[0] == (sims >= 2).sum()
+    neg = morans_i(-g, x, n_perms=200, rng=0)  # negative weights: same statistic and ties
     assert neg.perm is not None
     assert neg.perm.n_ties[0] == mor.perm.n_ties[0] > 0
 
@@ -481,8 +452,6 @@ def test_abs_ties_opposite_sign() -> None:
 def test_invalid_input(graph: GraphLike, x: ValuesLike, n_perms: int, match: str) -> None:
     with pytest.raises(ValueError, match=match):
         morans_i(graph, x, n_perms=n_perms)
-    with pytest.raises(ValueError, match=match):
-        cross(graph, x, x, n_perms=n_perms)
 
 
 @pytest.mark.parametrize(
@@ -498,32 +467,6 @@ def test_invalid_input(graph: GraphLike, x: ValuesLike, n_perms: int, match: str
 def test_invalid_type(graph: GraphLike, x: ValuesLike, n_perms: int, match: str) -> None:
     with pytest.raises(TypeError, match=match):
         morans_i(graph, x, n_perms=n_perms)
-    with pytest.raises(TypeError, match=match):
-        cross(graph, x, x, n_perms=n_perms)
-
-
-@pytest.mark.parametrize(
-    ("size", "expected"),
-    [
-        (1, 1),
-        (2**40, 2**40),
-        ("512", 512),
-        ("3B", 3),
-        ("1kB", 10**3),
-        ("1KB", 10**3),
-        ("1KiB", 2**10),
-        ("1.5GB", 15 * 10**8),
-        (" 2 gib ", 2**31),
-        (".5MiB", 2**19),
-        ("1mb", 10**6),
-        ("1TB", 10**12),
-        ("1TiB", 2**40),
-    ],
-)
-def test_working_memory_parsed(size: int | str, expected: int) -> None:
-    from fast_array_utils._validation import parse_bytes
-
-    assert parse_bytes(size) == expected
 
 
 @pytest.mark.parametrize(
@@ -531,28 +474,24 @@ def test_working_memory_parsed(size: int | str, expected: int) -> None:
     [
         pytest.param(0, ValueError, id="zero"),
         pytest.param(-1, ValueError, id="negative"),
-        pytest.param("-1GB", ValueError, id="negative-str"),
-        pytest.param("0.1B", ValueError, id="below-one-byte"),
-        pytest.param("", ValueError, id="empty"),
-        pytest.param("GB", ValueError, id="no-number"),
-        pytest.param("1 GiBs", ValueError, id="unknown-unit"),
-        pytest.param("1e9", ValueError, id="exponent"),
+        pytest.param("1GB", TypeError, id="str"),
         pytest.param(True, TypeError, id="bool"),
         pytest.param(1.5, TypeError, id="float"),
     ],
 )
-def test_invalid_working_memory(size: int | str, error: type[Exception]) -> None:
+def test_invalid_working_memory(size: int, error: type[Exception]) -> None:
     g, x = knn_graph(50), features(50)
     with pytest.raises(error, match="working_memory"):
         morans_i(g, x, working_memory=size)
-    with pytest.raises(error, match="working_memory"):
-        cross(g, x, x, working_memory=size)
 
 
-def test_cross_columns_differ() -> None:
+def test_working_memory_numpy_int() -> None:
     g, x = knn_graph(50), features(50)
-    with pytest.raises(ValueError, match="same number of columns"):
-        cross(g, x, x[:, :3])
+    a, b = morans_i(g, x, n_perms=5, rng=0, working_memory=cast("int", np.int64(2**20))), morans_i(g, x, n_perms=5, rng=0)
+    assert a.perm is not None
+    assert b.perm is not None
+    assert a.statistic.tobytes() == b.statistic.tobytes()
+    assert a.perm.count_ge.tobytes() == b.perm.count_ge.tobytes()
 
 
 def test_max_cells(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -562,26 +501,6 @@ def test_max_cells(monkeypatch: pytest.MonkeyPatch) -> None:
     g, x = knn_graph(50), features(50)
     with pytest.raises(ValueError, match="at most 49"):
         morans_i(g, x)
-    with pytest.raises(ValueError, match="at most 49"):
-        cross(g, x, x)
-
-
-@pytest.mark.parametrize(
-    "rows",
-    [
-        pytest.param(np.arange(50), id="1-d"),
-        pytest.param(np.arange(49)[None], id="narrow"),
-        pytest.param(np.zeros((1, 50), np.int64), id="repeated"),
-        pytest.param(np.arange(1, 51)[None], id="out-of-range"),
-        pytest.param(np.arange(50.0)[None], id="float"),
-    ],
-)
-def test_invalid_permutations(rows: NDArray[np.integer]) -> None:
-    g, x = knn_graph(50), features(50)
-    with pytest.raises(ValueError, match="permutation"):
-        autocorr_with_permutations(g, x, rows, statistic="morans_i")
-    with pytest.raises(ValueError, match="permutation"):
-        cross_with_permutations(g, x, x, rows)
 
 
 def test_dask_unknown_chunks() -> None:
@@ -591,7 +510,6 @@ def test_dask_unknown_chunks() -> None:
     xd = da.from_array(x, chunks=(25, -1))[da.from_array(np.ones(n, dtype=bool), chunks=25)]
     assert np.isnan(xd.shape[0])
     np.testing.assert_array_equal(morans_i(g, xd).statistic, morans_i(g, x).statistic)
-    np.testing.assert_array_equal(cross(g, xd, xd).cross, cross(g, x, x).cross)
 
 
 # CodSpeed benchmarks
@@ -633,34 +551,6 @@ def test_permutations_benchmark(benchmark: BenchmarkFixture) -> None:
     @benchmark
     def call() -> None:
         morans_i(g, x, n_perms=10, rng=0)
-
-
-def pairs(n: int, n_pairs: int) -> tuple[NDArray[np.float32], NDArray[np.float32]]:
-    r = np.random.default_rng(4)
-    return r.normal(size=(n, n_pairs)).astype(np.float32), r.normal(size=(n, n_pairs)).astype(np.float32)
-
-
-@pytest.mark.benchmark
-@pytest.mark.parametrize("analytic", [False, True], ids=["sum", "analytic"])
-def test_cross_benchmark(benchmark: BenchmarkFixture, *, analytic: bool) -> None:
-    g = knn_graph(10_000, shuffled=False, dtype=np.float32)
-    x, y = pairs(10_000, 500)
-    cross(g, x, y, analytic=analytic)
-
-    @benchmark
-    def call() -> None:
-        cross(g, x, y, analytic=analytic)
-
-
-@pytest.mark.benchmark
-def test_cross_permutations_benchmark(benchmark: BenchmarkFixture) -> None:
-    g = knn_graph(10_000, shuffled=False, dtype=np.float32)
-    x, y = pairs(10_000, 100)
-    cross(g, x, y, n_perms=4, rng=0)
-
-    @benchmark
-    def call() -> None:
-        cross(g, x, y, n_perms=16, rng=0)
 
 
 @pytest.mark.benchmark
