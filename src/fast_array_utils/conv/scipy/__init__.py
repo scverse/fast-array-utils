@@ -59,7 +59,8 @@ def to_csc(x: types.CSBase, /) -> types.csc_matrix | types.csc_array:
     """Convert a CSR matrix or array to CSC in parallel, with the same result as ``x.tocsc()``.
 
     The result is the same for any number of threads. CSC input is returned as it is.
-    Without numba, it calls ``x.tocsc()``.
+    Row blocks run in parallel only while (rows / 16384) × columns stays below 2²², so a matrix with more than 2²¹ columns
+    converts in one block. Without numba, it calls ``x.tocsc()``.
 
     Parameters
     ----------
@@ -70,8 +71,8 @@ def to_csc(x: types.CSBase, /) -> types.csc_matrix | types.csc_array:
     -------
     A CSC matrix for a matrix, a CSC array for an array.
     """
-    if x.format == "csc":
-        return x
+    if x.format != "csr":
+        return x.tocsc()
     try:
         from ._to_csc import csr_to_csc
     except ImportError:
@@ -81,4 +82,6 @@ def to_csc(x: types.CSBase, /) -> types.csc_matrix | types.csc_array:
     from ... import types
 
     cls = types.csc_array if isinstance(x, types.sparray) else types.csc_matrix
-    return cls(csr_to_csc(x), shape=x.shape)
+    out = cls(csr_to_csc(x), shape=x.shape)
+    out.has_sorted_indices = True
+    return out

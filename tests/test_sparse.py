@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 import pytest
 
-from fast_array_utils.conv.scipy import to_dense
+from fast_array_utils.conv.scipy import to_csc, to_dense
 from testing.fast_array_utils import Flags
 
 
@@ -52,6 +52,44 @@ def test_to_dense(array_type: ArrayType[CSBase, None], order: Literal["C", "F"],
     assert arr.flags[order]
     assert arr.dtype == mat.dtype
     np.testing.assert_equal(arr, mat.toarray(order=order))
+
+
+def assert_same_csc(got: CSBase, want: CSBase) -> None:
+    assert type(got) is type(want)
+    for a, b in ((got.indptr, want.indptr), (got.indices, want.indices), (got.data, want.data)):
+        assert a.dtype == b.dtype
+        assert a.tobytes() == b.tobytes()
+
+
+@pytest.mark.array_type(select=Flags.Sparse, skip=Flags.Dask | Flags.Disk | Flags.Gpu)
+def test_to_csc(array_type: ArrayType[CSBase, None], dtype: _DTypeLikeNum, monkeypatch: pytest.MonkeyPatch) -> None:
+    mat = array_type.random((300, 40), density=0.2, dtype=dtype)
+    mat.data[:] = np.arange(1, mat.nnz + 1)
+    mat.data[::5] = 0  # explicit zeros stay, as in scipy
+    if not find_spec("numba"):
+        with WARNS_NUMBA if mat.format == "csr" else nullcontext():
+            assert_same_csc(to_csc(mat), mat.tocsc())
+        return
+    import numba
+
+    from fast_array_utils.conv.scipy import _to_csc
+
+    monkeypatch.setattr(_to_csc, "TRANSPOSE_ROWS", 32)  # several row blocks
+    default = numba.get_num_threads()
+    try:
+        for n in {1, min(4, numba.config.NUMBA_NUM_THREADS)}:
+            numba.set_num_threads(n)
+            assert_same_csc(to_csc(mat), mat.tocsc())
+    finally:
+        numba.set_num_threads(default)
+
+
+def test_to_csc_unsorted_and_duplicates() -> None:
+    from scipy import sparse
+
+    mat = sparse.csr_matrix((np.array([1.0, 2.0, 3.0]), np.array([2, 0, 2]), np.array([0, 3, 3])), shape=(2, 3))
+    with WARNS_NUMBA if not find_spec("numba") else nullcontext():
+        assert_same_csc(to_csc(mat), mat.tocsc())
 
 
 @pytest.mark.benchmark
