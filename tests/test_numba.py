@@ -346,7 +346,12 @@ def test_shuffle_matches_numpy(dtype: type[np.number], n: int) -> None:
     fa_numba.shuffle(rng_ours, ours)
     rng_theirs.shuffle(theirs)
     np.testing.assert_array_equal(ours, theirs)
-    assert rng_ours.random() == rng_theirs.random()  # same number of draws
+    assert rng_ours.bit_generator.state == rng_theirs.bit_generator.state
+
+
+def test_shuffle_rejects_2d() -> None:
+    with pytest.raises(ValueError, match="1-D"):
+        fa_numba.shuffle(np.random.default_rng(0), np.arange(6).reshape(3, 2))
 
 
 def test_shuffle_in_njit() -> None:

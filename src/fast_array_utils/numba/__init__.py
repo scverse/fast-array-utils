@@ -141,10 +141,12 @@ def _copy_function[F: FunctionType](f: F, **overrides: object) -> F:
     return new
 
 
-def __getattr__(name: str) -> object:
-    if name == "shuffle":  # needs numba, which this module doesn’t import
-        from ._shuffle import shuffle
+if not TYPE_CHECKING:  # mypy sees the TYPE_CHECKING import above
 
-        return shuffle
-    msg = f"module {__name__!r} has no attribute {name!r}"
-    raise AttributeError(msg)
+    def __getattr__(name: str) -> object:
+        if name == "shuffle":  # needs numba, which this module doesn’t import
+            from ._shuffle import shuffle
+
+            return shuffle
+        msg = f"module {__name__!r} has no attribute {name!r}"
+        raise AttributeError(msg)

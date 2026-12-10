@@ -25,6 +25,9 @@ def shuffle(rng: np.random.Generator, arr: NDArray[np.number], /) -> None:
     with one generator per row (``numba.typed.List(rng.spawn(n))``).
     numba's own :meth:`~numpy.random.Generator.shuffle` gives the same result but runs slower on large arrays.
     """
+    if arr.ndim != 1:
+        msg = "shuffle takes a 1-D array"
+        raise ValueError(msg)
     bits = rng.bit_generator
     for i in range(arr.shape[0] - 1, 0, -1):
         j = np.intp(random_interval(bits, np.uint64(i)))
