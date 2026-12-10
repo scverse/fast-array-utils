@@ -31,7 +31,6 @@ __all__ = [
     "GEARY",
     "L2",
     "N_SUMS",
-    "Q_ABS",
     "Q",
     "block_from_csc",
     "block_from_dense",
@@ -201,7 +200,7 @@ def dense_permuted(  # noqa: PLR0917 (numba: flat positional arguments only)
             d = diag[i]
             for c in range(g):
                 own[c] = np.float64(xb[a, c]) - xm[c]
-                lag[c] = d * (np.float64(xb[a, c]) - xm[c])
+                lag[c] = d * own[c]
             for e in range(ptr[i], ptr[i + 1]):
                 w = dat[e]
                 r = inv[p, ind[e]]
@@ -226,12 +225,12 @@ def _row_lag(  # noqa: PLR0917 (numba: flat positional arguments only)
     xm: NDArray[np.float64],
     pos: NDArray[np.int32],
     i: int,
+    own: NDArray[np.float64],
     lag: NDArray[np.float64],
 ) -> None:
-    """Set ``lag`` to graph row i’s weighted sum of the centred values, the diagonal term first."""
-    a = pos[i]
+    """Set ``lag`` to graph row i’s weighted sum of the centred values, the diagonal term (on ``own``) first."""
     for c in range(lag.shape[0]):
-        lag[c] = d * (np.float64(xb[a, c]) - xm[c])
+        lag[c] = d * own[c]
     for e in range(ptr[i], ptr[i + 1]):
         w = dat[e]
         r = pos[ind[e]]
@@ -249,12 +248,12 @@ def _row_lag_abs(  # noqa: PLR0917 (numba: flat positional arguments only)
     xm: NDArray[np.float64],
     pos: NDArray[np.int32],
     i: int,
+    own: NDArray[np.float64],
     laga: NDArray[np.float64],
 ) -> None:
     """As :func:`_row_lag`, summing the terms’ absolute values (for the tie tolerance)."""
-    a = pos[i]
     for c in range(laga.shape[0]):
-        laga[c] = abs(d * (np.float64(xb[a, c]) - xm[c]))
+        laga[c] = abs(d * own[c])
     for e in range(ptr[i], ptr[i + 1]):
         w = dat[e]
         r = pos[ind[e]]
@@ -318,9 +317,9 @@ def dense_observed(  # noqa: PLR0917 (numba: flat positional arguments only)
             if geary:
                 _row_geary(ptr, ind, dat, xb, xm, pos, i, own, acc[GEARY])
             else:
-                _row_lag(ptr, ind, dat, diag[i], xb, xm, pos, i, lag)
+                _row_lag(ptr, ind, dat, diag[i], xb, xm, pos, i, own, lag)
             if with_abs:
-                _row_lag_abs(ptr, ind, dat, diag[i], xb, xm, pos, i, laga)
+                _row_lag_abs(ptr, ind, dat, diag[i], xb, xm, pos, i, own, laga)
             di = degree[i]
             for c in range(g):
                 xa = own[c]

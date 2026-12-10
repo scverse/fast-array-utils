@@ -19,7 +19,6 @@ from fast_array_utils.graph import gearys_c, morans_i  # noqa: E402
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
-    from typing import Literal
 
     from numpy.typing import NDArray
     from pytest_codspeed import BenchmarkFixture
@@ -30,12 +29,12 @@ if TYPE_CHECKING:
     from testing.fast_array_utils import ArrayType
 
 
-STATISTICS: dict[Literal["morans_i", "gearys_c"], Callable[..., Autocorr[PermStats | None]]] = {"morans_i": morans_i, "gearys_c": gearys_c}
+STATISTICS: dict[str, Callable[..., Autocorr[PermStats | None]]] = {"morans_i": morans_i, "gearys_c": gearys_c}
 
 RTOL = 1e-6
 """Observed statistics: relative to max(|value|, 1e-3) times the feature’s condition number κ."""
-WORKING_MEMORY: list[int | None] = [None, 1, 40_000, 200_000, 10**6, 2**30]
-"""Budgets from one permutation per batch and one column per block up to the defaults, for 2000 cells."""
+WORKING_MEMORY: list[int | None] = [None, 1, 40_000, 200_000, cast("int", np.int64(10**6)), 2**30]
+"""Budgets from one permutation per batch and one column per block up to the defaults, for 2000 cells (one numpy int)."""
 
 
 # Data
@@ -205,21 +204,11 @@ def test_no_edges(statistic: Callable[..., Autocorr[PermStats | None]]) -> None:
     assert np.isnan(statistic(sparse.csr_matrix((20, 20)), features(20), n_perms=5, rng=0).statistic).all()
 
 
-def test_float32_csr_stays_float32(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_float32_csr_stays_float32() -> None:
     """float32 CSR values reach the kernels as float32 (a float64 copy would double the memory)."""
-    from fast_array_utils.graph import _autocorr
+    from fast_array_utils.graph._autocorr import _features
 
-    seen: list[np.dtype[np.floating]] = []
-    csc_moments = _autocorr.csc_moments
-
-    def spy(xs: types.CSBase) -> object:
-        assert isinstance(xs, sparse.csc_matrix)
-        seen.append(xs.dtype)
-        return csc_moments(xs)
-
-    monkeypatch.setattr(_autocorr, "csc_moments", spy)
-    morans_i(knn_graph(50), sparse.csr_matrix(features(50).astype(np.float32)))
-    assert seen == [np.dtype(np.float32)]
+    assert _features(sparse.csr_matrix(features(50).astype(np.float32)))[0].dtype == np.float32
 
 
 def test_unsorted_indices_and_explicit_zeros() -> None:
@@ -483,15 +472,6 @@ def test_invalid_working_memory(size: int, error: type[Exception]) -> None:
     g, x = knn_graph(50), features(50)
     with pytest.raises(error, match="working_memory"):
         morans_i(g, x, working_memory=size)
-
-
-def test_working_memory_numpy_int() -> None:
-    g, x = knn_graph(50), features(50)
-    a, b = morans_i(g, x, n_perms=5, rng=0, working_memory=cast("int", np.int64(2**20))), morans_i(g, x, n_perms=5, rng=0)
-    assert a.perm is not None
-    assert b.perm is not None
-    assert a.statistic.tobytes() == b.statistic.tobytes()
-    assert a.perm.count_ge.tobytes() == b.perm.count_ge.tobytes()
 
 
 def test_max_cells(monkeypatch: pytest.MonkeyPatch) -> None:

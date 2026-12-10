@@ -17,11 +17,10 @@ from ..numba import njit
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
-    from .. import types
     from ..typing import GraphLike
 
 
-__all__ = ["KERNEL_FLOATS", "Graph", "graph_rows", "prepare_graph"]
+__all__ = ["KERNEL_FLOATS", "Graph", "prepare_graph"]
 
 
 KERNEL_FLOATS = (np.float32, np.float64)
@@ -36,10 +35,8 @@ NO_INDEX = np.iinfo(np.int64).max
 
 @dataclass(frozen=True)
 class Graph:
-    """The weights by graph position, and their permutation-invariant sums."""
+    """The graph by position: its permutation-invariant sums and the pair graph the kernels read."""
 
-    w: sparse.csr_matrix
-    """W by graph position (canonical CSR, float32 or float64)."""
     position: NDArray[np.int32]
     """Cell c sits at graph position ``position[c]``."""
     degree: NDArray[np.float64]
@@ -57,7 +54,7 @@ class Graph:
 
 
 @njit
-def graph_rows(  # noqa: PLR0917 (numba: flat positional arguments only)
+def _graph_rows(  # noqa: PLR0917 (numba: flat positional arguments only)
     ptr: NDArray[np.integer],
     ind: NDArray[np.integer],
     dat: NDArray[np.floating],
@@ -167,33 +164,13 @@ def _is_local(g: sparse.csr_matrix) -> bool:
     return bool(np.median(np.abs(g.indices[::step].astype(np.int64) - rows)) <= LOCAL_SPAN)
 
 
-@njit
-def _sorted_rows(ptr: NDArray[np.integer], ind: NDArray[np.integer], ok: NDArray[np.bool_]) -> None:
-    """Set ``ok[i]`` if row i’s indices strictly increase (sorted, no duplicates)."""
-    for i in numba.prange(ptr.shape[0] - 1):
-        good = True
-        for e in range(ptr[i] + 1, ptr[i + 1]):
-            if ind[e] <= ind[e - 1]:
-                good = False
-                break
-        ok[i] = good
-
-
-def is_canonical(x: types.CSBase) -> bool:
-    """Tell whether a compressed matrix has sorted indices and no duplicates, without touching the caller’s object."""
-    ok = np.empty(x.indptr.shape[0] - 1, np.bool_)
-    _sorted_rows(x.indptr, x.indices, ok)
-    return bool(ok.all())
-
-
 def _canonical_csr(graph: GraphLike) -> sparse.csr_matrix:
     """Return the graph as canonical CSR in a kernel dtype, copying only when needed (never modifies the caller’s arrays)."""
     if not sparse.issparse(graph):  # scipy.sparse rejects float16 and non-native byte orders
         graph = np.asarray(graph, dtype=np.float32 if graph.dtype == np.float32 else np.float64)
-    g: sparse.csr_matrix = sparse.csr_matrix(graph)  # float32 weights stay float32: the kernels read them exactly
-    if g.dtype not in KERNEL_FLOATS:
-        g = sparse.csr_matrix(g.astype(np.float64))
-    if not is_canonical(g):
+    # float32 weights stay float32 (the kernels read them exactly); the canonical flag is cached on this new wrapper
+    g: sparse.csr_matrix = sparse.csr_matrix(graph, dtype=None if graph.dtype in KERNEL_FLOATS else np.float64)
+    if not g.has_canonical_format:
         g = g.copy()
         g.sum_duplicates()  # also sorts
     return g
@@ -233,8 +210,8 @@ def prepare_graph(graph: GraphLike, *, permute: bool) -> Graph:
     gs, position = _relabel(g) if permute and not _is_local(g) else (g, np.arange(n, dtype=np.int32))
     gt = sparse.csc_matrix(gs)
     rows = np.empty((4, n))
-    graph_rows(gs.indptr, gs.indices, gs.data, gt.indptr, gt.indices, gt.data, rows)
+    _graph_rows(gs.indptr, gs.indices, gs.data, gt.indptr, gt.indices, gt.data, rows)
     degree = rows[0] + rows[1]
     pairs, diag = _pair_graph(gs, gt)
     # numpy scalars: an empty graph gives inf/nan downstream, not ZeroDivisionError
-    return Graph(gs, position, degree, rows[0].sum(), rows[2].sum() + rows[3].sum(), (degree * degree).sum(), pairs, diag)
+    return Graph(position, degree, rows[0].sum(), rows[2].sum() + rows[3].sum(), (degree * degree).sum(), pairs, diag)

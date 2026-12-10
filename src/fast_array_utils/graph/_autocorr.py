@@ -40,7 +40,7 @@ __all__ = ["autocorr_"]
 DENSE_MIN = 0.10
 """Features with at least this share of non-zero cells take the dense kernels."""
 BLOCK_BYTES = 384 << 20
-"""Dense blocks hold at most this many bytes of values per array (cells × columns, input dtype)..."""
+"""Dense blocks hold at most this many bytes of values (cells × columns, input dtype)..."""
 BLOCK_MAX = 256
 """... and at most this many columns."""
 ROW_CHUNK = 8192
@@ -68,7 +68,7 @@ def _check_format(a: GraphLike | CpuArray) -> None:
         raise TypeError(msg)
 
 
-def _check(graph: GraphLike, n_perms: int, *arrays: CpuArray) -> int:
+def _check(graph: GraphLike, n_perms: int, x: CpuArray) -> int:
     """Check formats and shapes before any work; return ``n_perms`` as an int."""
     n_perms = operator.index(n_perms)  # rejects floats, even integral ones
     if n_perms < 0:
@@ -82,11 +82,10 @@ def _check(graph: GraphLike, n_perms: int, *arrays: CpuArray) -> int:
     if not 0 < n <= MAX_CELLS:
         msg = f"graph must have at least one cell and at most {MAX_CELLS}, got {n}"
         raise ValueError(msg)
-    for a in arrays:
-        _check_format(a)
-        if len(a.shape) != MATRIX_NDIM or a.shape[0] != n:
-            msg = f"values must be 2-D (cells × features) with {n} rows, got shape {a.shape}"
-            raise ValueError(msg)
+    _check_format(x)
+    if len(x.shape) != MATRIX_NDIM or x.shape[0] != n:
+        msg = f"values must be 2-D (cells × features) with {n} rows, got shape {x.shape}"
+        raise ValueError(msg)
     return n_perms
 
 
@@ -97,9 +96,7 @@ def _features(x: CpuArray) -> tuple[Values, Moments]:
     (float32 is read as float64 inside the kernels, which is exact). The caller’s arrays are never modified.
     """
     if isinstance(x, types.CSBase):
-        xs = sparse.csc_matrix(x, copy=True)
-        if xs.dtype not in KERNEL_FLOATS:
-            xs = sparse.csc_matrix(xs.astype(np.float64))
+        xs = sparse.csc_matrix(x, dtype=None if x.dtype in KERNEL_FLOATS else np.float64, copy=True)
         xs.sum_duplicates()  # also sorts the indices
         xs.eliminate_zeros()
         return xs, csc_moments(xs)
@@ -149,39 +146,6 @@ def _feature_chunk(n_rows: int, n_feats: int) -> int:
     return max(1, -(-n_feats // tasks))
 
 
-def _dense_sums(
-    graph: Graph,
-    xb: NDArray[np.floating],
-    mean: NDArray[np.float64],
-    inv: NDArray[np.int32],
-    *,
-    geary: bool,
-    first_observed: bool,
-    with_abs: bool,
-) -> NDArray[np.float64]:
-    """Return the (rows, columns, N_SUMS) sums of one block of columns, over the pair graph (each unordered pair once).
-
-    Row 0 goes to :func:`dense_observed` when it is the observed arrangement, the rest to :func:`dense_permuted`.
-    """
-    g, diag = graph.pairs, graph.diag
-    n_rows, n = inv.shape
-    out = np.empty((n_rows, xb.shape[1], N_SUMS))
-
-    first = 0
-    if first_observed:
-        part = np.empty((1, -(-n // _row_chunk(n, 1)), N_SUMS, xb.shape[1]))
-        dense_observed(g.indptr, g.indices, g.data, diag, graph.degree, xb, mean, geary, with_abs, inv[0], part)
-        sum_chunks(part, out[:1])
-        first = 1
-    if n_rows > first:
-        rest = inv[first:]
-        # chunked as for a full batch, so a permutation’s sums don’t depend on its batch
-        part = np.empty((n_rows - first, -(-n // _row_chunk(n, PERM_BATCH)), N_SUMS, xb.shape[1]))
-        dense_permuted(g.indptr, g.indices, g.data, diag, graph.degree, xb, mean, rest, part)
-        sum_chunks(part, out[first:])
-    return out
-
-
 def _sparse_part(graph: Graph, x: Values, features: NDArray[np.int64], perms: NDArray[np.int32], out: NDArray[np.float64], *, with_abs: bool) -> None:
     """Sum the sparse features into ``out[:, features]`` (uncentred: centring would fill their zeros)."""
     chunk = _feature_chunk(perms.shape[0], len(features))
@@ -209,10 +173,14 @@ def _dense_part(
     with_abs: bool,
     block_bytes: int,
 ) -> None:
-    """Sum the dense features into ``out[:, features]``, in centred column blocks (no cancellation)."""
-    n = x.shape[0]
+    """Sum the dense features into ``out[:, features]`` over the pair graph, in centred column blocks (no cancellation).
+
+    Row 0 goes to :func:`dense_observed` when it is the observed arrangement, the rest to :func:`dense_permuted`.
+    """
+    g, n = graph.pairs, x.shape[0]
     inv = np.empty_like(perms)
     inverse(perms, inv)
+    first = int(first_observed)
     for block in _blocks(n, len(features), x.dtype.itemsize, block_bytes):
         cols = features[block]
         xb = np.empty((n, len(cols)), x.dtype)  # raw values in the input dtype, centred inside the kernel
@@ -220,15 +188,22 @@ def _dense_part(
             block_from_csc(x.indptr, x.indices, x.data, cols, xb)
         else:
             block_from_dense(x, cols, xb)
-        m = np.ascontiguousarray(mean[cols])
-        sums = _dense_sums(graph, xb, m, inv, geary=geary, first_observed=first_observed, with_abs=with_abs)
+        m = mean[cols]
+        sums = np.empty((len(inv), len(cols), N_SUMS))
+        if first_observed:
+            part = np.empty((1, -(-n // _row_chunk(n, 1)), N_SUMS, len(cols)))
+            dense_observed(g.indptr, g.indices, g.data, graph.diag, graph.degree, xb, m, geary, with_abs, inv[0], part)
+            sum_chunks(part, sums[:1])
+        if len(inv) > first:  # chunked as for a full batch, so a permutation’s sums don’t depend on its batch
+            part = np.empty((len(inv) - first, -(-n // _row_chunk(n, PERM_BATCH)), N_SUMS, len(cols)))
+            dense_permuted(g.indptr, g.indices, g.data, graph.diag, graph.degree, xb, m, inv[first:], part)
+            sum_chunks(part, sums[first:])
         out[:, cols] = sums
         if geary:  # its numerator l2 - 2q, except the observed row, which keeps its direct sum (exact zeros)
-            permuted = slice(1, None) if first_observed else slice(None)
-            out[permuted, cols, GEARY] = sums[permuted, :, L2] - 2.0 * sums[permuted, :, Q]
+            out[first:, cols, GEARY] = sums[first:, :, L2] - 2.0 * sums[first:, :, Q]
 
 
-def _univariate_sums(
+def _sums(
     graph: Graph, x: Values, moments: Moments, perms: NDArray[np.int32], *, geary: bool, first_observed: bool, with_abs: bool, block_bytes: int
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Return the sums per permutation row and feature, and the mean each feature’s sums are taken around (0 for dense blocks)."""
@@ -260,7 +235,7 @@ def _statistic(
     graph: Graph, x: Values, moments: Moments, perms: NDArray[np.int32], *, geary: bool, observed: bool, with_abs: bool, block_bytes: int
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Return Moran’s I, or with ``geary`` Geary’s C, and its tie scale per permutation row and feature."""
-    s, xb = _univariate_sums(graph, x, moments, perms, geary=geary, first_observed=observed, with_abs=with_abs, block_bytes=block_bytes)
+    s, xb = _sums(graph, x, moments, perms, geary=geary, first_observed=observed, with_abs=with_abs, block_bytes=block_bytes)
     q, qa, l1, la, l2, gnum = (s[..., k] for k in range(N_SUMS))
     n, w, m2 = graph.degree.shape[0], graph.s0, moments.m2
     with np.errstate(divide="ignore", invalid="ignore"):

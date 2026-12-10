@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 r"""Statistics of features over a weights graph between cells (requires :doc:`numba <numba:index>` and :mod:`scipy`).
 
-squidpy and liana pass a spatial neighbour graph, scanpy the kNN graph of the expression.
+squidpy passes a spatial neighbour graph, scanpy the kNN graph of the expression.
 For values :math:`x` of :math:`n` cells and weights :math:`w_{ij}` with sum :math:`S_0`:
 
 .. math::
