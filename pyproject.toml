@@ -78,11 +78,11 @@ metadata.hooks.fancy-pypi-readme.fragments = [
 ]
 build.targets.wheel.packages = [ "src/fast_array_utils", "src/testing" ]
 envs.default.installer = "uv"
+envs.docs.features = [ "accel" ]
 envs.docs.scripts.build = "sphinx-build -M html docs docs/_build -W"
 envs.docs.scripts.clean = "git clean -fdX docs"
 envs.docs.scripts.open = "python -m webbrowser -t docs/_build/html/index.html"
 envs.docs.dependency-groups = [ "doc" ]
-envs.docs.features = [ "accel" ]
 envs.hatch-check-code.dependencies = [ "prek" ]
 envs.hatch-check-code.scripts.lint-check = "echo 'try `hatch check code --fix`'; false"
 envs.hatch-check-code.scripts.lint-fix = "prek run -a --no-group=format --no-group=typecheck"
