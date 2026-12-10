@@ -70,7 +70,7 @@ def test_to_csc(array_type: ArrayType[CSBase, None], dtype: _DTypeLikeNum, monke
         with WARNS_NUMBA if mat.format == "csr" else nullcontext():
             assert_same_csc(to_csc(mat), mat.tocsc())
         return
-    import numba
+    numba = pytest.importorskip("numba")  # untyped module: the stubs lack set_num_threads
 
     from fast_array_utils.conv.scipy import _to_csc
 
