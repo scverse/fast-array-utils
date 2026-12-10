@@ -21,7 +21,7 @@ __all__ = ["shuffle"]
 def shuffle(rng: np.random.Generator, arr: NDArray[np.number], /) -> None:
     """Shuffle a 1-D array in place, with the same draws and result as ``rng.shuffle(arr)``.
 
-    It's a plain :func:`numba.njit` function, so numba code can call it, e.g. in a :func:`numba.prange` loop
+    It's a plain ``numba.njit`` function, so numba code can call it, e.g. in a ``numba.prange`` loop
     with one generator per row (``numba.typed.List(rng.spawn(n))``).
     numba's own :meth:`~numpy.random.Generator.shuffle` gives the same result but runs slower on large arrays.
     """
