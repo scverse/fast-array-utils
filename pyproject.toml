@@ -103,6 +103,10 @@ envs.hatch-test.matrix = [
 envs.hatch-test.overrides.matrix.extras.dependency-groups = [
   { value = "test", if = [ "full" ] },
 ]
+# `cupy` for this machine’s GPU, if any
+envs.hatch-test.overrides.matrix.extras.post-install-commands = [
+  { value = "python ci/install-cupy.py", if = [ "full" ] },
+]
 envs.hatch-test.overrides.matrix.resolution.pre-install-commands = [
   { value = "python ci/min-constraints.py", if = [ "lowest" ] },
 ]
