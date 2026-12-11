@@ -373,3 +373,10 @@ def test_shuffle_in_njit() -> None:
         ref = np.arange(50)
         gen.shuffle(ref)
         np.testing.assert_array_equal(row, ref)
+
+    @numba.njit
+    def shuffle_seeded(arr: NDArray[np.int64]) -> None:
+        shuffle(arr, rng=0)
+
+    with pytest.raises(numba.core.errors.TypingError, match="shuffle"):  # numba can’t make a generator from a seed
+        shuffle_seeded(out[0])
