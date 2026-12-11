@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import warnings
 from functools import partial, singledispatch
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -83,11 +83,8 @@ def _to_dense_array_api[A: types.HasArrayNamespace](x: A, /, *, order: Literal["
 
 
 def sparse_order(x: types.spmatrix | types.sparray | types.CupySpMatrix | types.CSDataset, /, *, order: Literal["K", "A", "C", "F"]) -> Literal["C", "F"]:
-    if TYPE_CHECKING:
-        from scipy.sparse._base import _spbase
-
-        assert isinstance(x, _spbase | types.CSDataset)
-
-    if order in {"K", "A"}:
-        order = "F" if x.format == "csc" else "C"
-    return cast("Literal['C', 'F']", order)
+    match order:
+        case "K" | "A":
+            return "F" if x.format == "csc" else "C"
+        case _:
+            return order

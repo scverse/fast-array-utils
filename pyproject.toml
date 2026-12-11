@@ -60,10 +60,11 @@ test-min = [
   "pytest-xdist",
 ]
 typecheck = [
-  "array-api-compat!=1.15", # https://github.com/data-apis/array-api-compat/issues/436
-  "cupy-stubs",
+  "array-api-compat!=1.15",                                               # https://github.com/data-apis/array-api-compat/issues/436
+  "cupy-stubs>=1.4",
   "mypy",
-  "scipy-stubs",
+  # TODO: back to PyPI once https://github.com/scipy/scipy-stubs/pull/2880 is released
+  "scipy-stubs @ git+https://github.com/flying-sheep/scipy-stubs@spbase",
   "scverse-doc",
   "types-pyyaml",
 ]
@@ -189,6 +190,7 @@ addopts = [
 ]
 doctest_subpackage_requires = [
   "src/fast_array_utils/conv/scipy/* = scipy",
+  "src/fast_array_utils/conv/scipy/_transpose.py = numba",
   "src/fast_array_utils/conv/scipy/_to_dense.py = numba",
   "src/fast_array_utils/numba/* = numba",
   "src/fast_array_utils/stats/* = numba",
@@ -206,6 +208,6 @@ testpaths = [ "./tests", "fast_array_utils" ]
 # *.pyx: Cython limited-API (abi3) tracebacks run real frames named `h5py/….pyx` relative to cwd
 run.omit = [ "*.pyx", "src/testing/*", "tests/*" ]
 run.data_file = "test-data/.coverage"
-report.exclude_also = [ "@(numba[.])?njit", "[.]{3}", "if TYPE_CHECKING:" ]
+report.exclude_also = [ "@(numba[.])?njit", "[.]{3}", "assert_never\\(", "if TYPE_CHECKING:" ]
 html.directory = "test-data/htmlcov"
 xml.output = "test-data/coverage.xml"
