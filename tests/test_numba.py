@@ -342,7 +342,8 @@ def test_fork_after_omp() -> None:
 @pytest.mark.parametrize("n", [0, 1, 2, 1000])
 def test_shuffle_matches_numpy(dtype: type[np.number], n: int) -> None:
     ours, theirs = np.arange(n).astype(dtype), np.arange(n).astype(dtype)
-    rng_ours, rng_theirs = np.random.default_rng(7), np.random.default_rng(7)
+    seed = np.random.SeedSequence().entropy
+    rng_ours, rng_theirs = np.random.default_rng(seed), np.random.default_rng(seed)
     fa_numba.shuffle(ours, rng=rng_ours)
     rng_theirs.shuffle(theirs)
     np.testing.assert_array_equal(ours, theirs)
@@ -364,10 +365,11 @@ def test_shuffle_in_njit() -> None:
         for i in range(out.shape[0]):
             shuffle(out[i], rng=rngs[i])
 
-    rngs = np.random.default_rng(3).spawn(4)
+    seed = np.random.SeedSequence().entropy
+    rngs = np.random.default_rng(seed).spawn(4)
     out = np.tile(np.arange(50), (4, 1))
     shuffle_rows(List(rngs), out)
-    for row, gen in zip(out, np.random.default_rng(3).spawn(4), strict=True):
+    for row, gen in zip(out, np.random.default_rng(seed).spawn(4), strict=True):
         ref = np.arange(50)
         gen.shuffle(ref)
         np.testing.assert_array_equal(row, ref)
