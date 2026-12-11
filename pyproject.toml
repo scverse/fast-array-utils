@@ -190,7 +190,7 @@ addopts = [
 ]
 doctest_subpackage_requires = [
   "src/fast_array_utils/conv/scipy/* = scipy",
-  "src/fast_array_utils/conv/scipy/_to_csc.py = numba",
+  "src/fast_array_utils/conv/scipy/_transpose.py = numba",
   "src/fast_array_utils/conv/scipy/_to_dense.py = numba",
   "src/fast_array_utils/numba/* = numba",
   "src/fast_array_utils/stats/* = numba",

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 import pytest
 
-from fast_array_utils.conv.scipy import to_csc, to_dense
+from fast_array_utils.conv.scipy import to_csc, to_csr, to_dense
 from testing.fast_array_utils import Flags
 
 
@@ -54,7 +54,11 @@ def test_to_dense(array_type: ArrayType[CSBase, None], order: Literal["C", "F"],
     np.testing.assert_equal(arr, mat.toarray(order=order))
 
 
-def assert_same_csc(got: CSBase, want: CSBase) -> None:
+def convert(mat: CSBase, fmt: Literal["csr", "csc"]) -> CSBase:
+    return to_csr(mat) if fmt == "csr" else to_csc(mat)
+
+
+def assert_same_cs(got: CSBase, want: CSBase) -> None:
     assert type(got) is type(want)
     for a, b in ((got.indptr, want.indptr), (got.indices, want.indices), (got.data, want.data)):
         assert a.dtype == b.dtype
@@ -62,34 +66,42 @@ def assert_same_csc(got: CSBase, want: CSBase) -> None:
 
 
 @pytest.mark.array_type(select=Flags.Sparse, skip=Flags.Dask | Flags.Disk | Flags.Gpu)
-def test_to_csc(array_type: ArrayType[CSBase, None], dtype: _DTypeLikeNum, monkeypatch: pytest.MonkeyPatch) -> None:
-    mat = array_type.random((300, 40), density=0.2, dtype=dtype)
+@pytest.mark.parametrize("shape", [(300, 40), (40, 300)])
+def test_to_cs(
+    array_type: ArrayType[CSBase, None], sp_fmt: Literal["csr", "csc"], shape: tuple[int, int], dtype: _DTypeLikeNum, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mat = array_type.random(shape, density=0.2, dtype=dtype)
     mat.data[:] = np.arange(1, mat.nnz + 1)
     mat.data[::5] = 0  # explicit zeros stay, as in scipy
     if not find_spec("numba"):
-        with WARNS_NUMBA if mat.format == "csr" else nullcontext():
-            assert_same_csc(to_csc(mat), mat.tocsc())
+        with WARNS_NUMBA if mat.format != sp_fmt else nullcontext():
+            assert_same_cs(convert(mat, sp_fmt), mat.asformat(sp_fmt))
         return
     numba = pytest.importorskip("numba")  # untyped module: the stubs lack set_num_threads
 
-    from fast_array_utils.conv.scipy import _to_csc
+    from fast_array_utils.conv.scipy import _transpose
 
-    monkeypatch.setattr(_to_csc, "TRANSPOSE_ROWS", 32)  # several row blocks
+    monkeypatch.setattr(_transpose, "BLOCK_SIZE", 32)  # several blocks
     default = numba.get_num_threads()
     try:
         for n in {1, min(4, numba.config.NUMBA_NUM_THREADS)}:
             numba.set_num_threads(n)
-            assert_same_csc(to_csc(mat), mat.tocsc())
+            assert_same_cs(convert(mat, sp_fmt), mat.asformat(sp_fmt))
     finally:
         numba.set_num_threads(default)
 
 
-def test_to_csc_unsorted_and_duplicates() -> None:
+def test_to_cs_unsorted_and_duplicates(sp_fmt: Literal["csr", "csc"]) -> None:
     from scipy import sparse
 
-    mat = sparse.csr_matrix((np.array([1.0, 2.0, 3.0]), np.array([2, 0, 2]), np.array([0, 3, 3])), shape=(2, 3))
+    # input in the other format, with unsorted and duplicate minor indices
+    data, indices, indptr = np.array([1.0, 2.0, 3.0]), np.array([2, 0, 2]), np.array([0, 3, 3])
+    if sp_fmt == "csc":
+        mat: CSBase = sparse.csr_matrix((data, indices, indptr), shape=(2, 3))
+    else:
+        mat = sparse.csc_matrix((data, indices, indptr), shape=(3, 2))
     with WARNS_NUMBA if not find_spec("numba") else nullcontext():
-        assert_same_csc(to_csc(mat), mat.tocsc())
+        assert_same_cs(convert(mat, sp_fmt), mat.asformat(sp_fmt))
 
 
 @pytest.mark.benchmark
