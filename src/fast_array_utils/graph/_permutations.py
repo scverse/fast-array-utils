@@ -9,7 +9,7 @@ import numba
 import numpy as np
 from numba.typed import List
 
-from ..numba import njit
+from ..numba import njit, shuffle
 from ._types import PermStats
 
 
@@ -36,7 +36,7 @@ def _random_perms(rngs: List[np.random.Generator], position: NDArray[np.int32], 
     for b in numba.prange(out.shape[0]):
         row = out[b]
         row[:] = position
-        rngs[np.intp(b)].shuffle(row)  # prange indices are unsigned, typed lists take intp
+        shuffle(row, rng=rngs[np.intp(b)])  # prange indices are unsigned, typed lists take intp
 
 
 def perm_batches(n_perms: int, rng: RNGLike | SeedLike | None, position: NDArray[np.int32], batch: int) -> Iterator[NDArray[np.int32]]:

@@ -60,10 +60,11 @@ test-min = [
   "pytest-xdist",
 ]
 typecheck = [
-  "array-api-compat!=1.15", # https://github.com/data-apis/array-api-compat/issues/436
-  "cupy-stubs",
+  "array-api-compat!=1.15",                                               # https://github.com/data-apis/array-api-compat/issues/436
+  "cupy-stubs>=1.4",
   "mypy",
-  "scipy-stubs",
+  # TODO: back to PyPI once https://github.com/scipy/scipy-stubs/pull/2880 is released
+  "scipy-stubs @ git+https://github.com/flying-sheep/scipy-stubs@spbase",
   "scverse-doc",
   "types-pyyaml",
 ]
@@ -78,6 +79,7 @@ metadata.hooks.fancy-pypi-readme.fragments = [
 ]
 build.targets.wheel.packages = [ "src/fast_array_utils", "src/testing" ]
 envs.default.installer = "uv"
+envs.docs.features = [ "accel" ]
 envs.docs.scripts.build = "sphinx-build -M html docs docs/_build -W"
 envs.docs.scripts.clean = "git clean -fdX docs"
 envs.docs.scripts.open = "python -m webbrowser -t docs/_build/html/index.html"
@@ -102,6 +104,10 @@ envs.hatch-test.matrix = [
 ]
 envs.hatch-test.overrides.matrix.extras.dependency-groups = [
   { value = "test", if = [ "full" ] },
+]
+# `cupy` for this machine’s GPU, if any
+envs.hatch-test.overrides.matrix.extras.post-install-commands = [
+  { value = "python ci/install-cupy.py", if = [ "full" ] },
 ]
 envs.hatch-test.overrides.matrix.resolution.pre-install-commands = [
   { value = "python ci/min-constraints.py", if = [ "lowest" ] },
@@ -189,6 +195,7 @@ addopts = [
 ]
 doctest_subpackage_requires = [
   "src/fast_array_utils/conv/scipy/* = scipy",
+  "src/fast_array_utils/conv/scipy/_transpose.py = numba",
   "src/fast_array_utils/conv/scipy/_to_dense.py = numba",
   "src/fast_array_utils/numba/* = numba",
   "src/fast_array_utils/stats/* = numba",
@@ -207,6 +214,6 @@ testpaths = [ "./tests", "fast_array_utils" ]
 # *.pyx: Cython limited-API (abi3) tracebacks run real frames named `h5py/….pyx` relative to cwd
 run.omit = [ "*.pyx", "src/testing/*", "tests/*" ]
 run.data_file = "test-data/.coverage"
-report.exclude_also = [ "@(numba[.])?njit", "[.]{3}", "if TYPE_CHECKING:" ]
+report.exclude_also = [ "@(numba[.])?njit", "[.]{3}", "assert_never\\(", "if TYPE_CHECKING:" ]
 html.directory = "test-data/htmlcov"
 xml.output = "test-data/coverage.xml"

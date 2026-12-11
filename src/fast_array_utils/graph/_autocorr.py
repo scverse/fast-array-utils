@@ -13,6 +13,7 @@ from scipy import sparse
 
 from .. import types
 from .._validation import validate_bytes
+from ..conv.scipy import to_csc
 from ..stats._moments import csc_moments, dense_moments
 from ._graph import KERNEL_FLOATS, prepare_graph
 from ._kernels import GEARY, L2, N_SUMS, Q, block_from_csc, block_from_dense, dense_observed, dense_permuted, inverse, sparse_sums, sum_chunks
@@ -96,7 +97,8 @@ def _features(x: CpuArray) -> tuple[Values, Moments]:
     (float32 is read as float64 inside the kernels, which is exact). The caller’s arrays are never modified.
     """
     if isinstance(x, types.CSBase):
-        xs = sparse.csc_matrix(x, dtype=None if x.dtype in KERNEL_FLOATS else np.float64, copy=True)
+        # to_csc only copies CSR input, and the CSC matrix is modified below
+        xs = sparse.csc_matrix(to_csc(x), dtype=None if x.dtype in KERNEL_FLOATS else np.float64, copy=x.format == "csc")
         xs.sum_duplicates()  # also sorts the indices
         xs.eliminate_zeros()
         return xs, csc_moments(xs)

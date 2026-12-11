@@ -61,6 +61,9 @@ def _generic_op_cupy(
     dtype: DTypeLike | None = None,
     keep_cupy_as_array: bool = False,
 ) -> types.CupyArray | np.number:
+    if isinstance(x, types.CupyCSMatrix) and (kw := _dtype_kw(dtype, op)):
+        # TODO(flying-sheep): remove once cupyx sparse reductions accumulate in `dtype`: https://github.com/cupy/cupy/issues/10559
+        x = x.astype(kw["dtype"])
     arr = cast("types.CupyArray | types.CupyCOOMatrix", getattr(np, op)(x, axis=axis, **_dtype_kw(dtype, op)))
     arr = arr.toarray() if isinstance(arr, types.CupyCOOMatrix) else arr
     return cast("np.number", arr.get()[()]) if not keep_cupy_as_array and axis is None else arr.squeeze()

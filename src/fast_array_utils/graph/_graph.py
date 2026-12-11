@@ -11,6 +11,7 @@ import numpy as np
 from scipy import sparse
 from scipy.sparse.csgraph import reverse_cuthill_mckee
 
+from ..conv.scipy import to_csc
 from ..numba import njit
 
 
@@ -208,7 +209,7 @@ def prepare_graph(graph: GraphLike, *, permute: bool) -> Graph:
     g = _canonical_csr(graph)
     n = g.shape[0]
     gs, position = _relabel(g) if permute and not _is_local(g) else (g, np.arange(n, dtype=np.int32))
-    gt = sparse.csc_matrix(gs)
+    gt = to_csc(gs)
     rows = np.empty((4, n))
     _graph_rows(gs.indptr, gs.indices, gs.data, gt.indptr, gt.indices, gt.data, rows)
     degree = rows[0] + rows[1]
