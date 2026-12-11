@@ -343,7 +343,7 @@ def test_fork_after_omp() -> None:
 def test_shuffle_matches_numpy(dtype: type[np.number], n: int) -> None:
     ours, theirs = np.arange(n).astype(dtype), np.arange(n).astype(dtype)
     rng_ours, rng_theirs = np.random.default_rng(7), np.random.default_rng(7)
-    fa_numba.shuffle(rng_ours, ours)
+    fa_numba.shuffle(ours, rng=rng_ours)
     rng_theirs.shuffle(theirs)
     np.testing.assert_array_equal(ours, theirs)
     assert rng_ours.bit_generator.state == rng_theirs.bit_generator.state
@@ -351,7 +351,7 @@ def test_shuffle_matches_numpy(dtype: type[np.number], n: int) -> None:
 
 def test_shuffle_rejects_2d() -> None:
     with pytest.raises(ValueError, match="1-D"):
-        fa_numba.shuffle(np.random.default_rng(0), np.arange(6).reshape(3, 2))
+        fa_numba.shuffle(np.arange(6).reshape(3, 2))
 
 
 def test_shuffle_in_njit() -> None:
@@ -362,7 +362,7 @@ def test_shuffle_in_njit() -> None:
     @numba.njit
     def shuffle_rows(rngs: list[np.random.Generator], out: NDArray[np.int64]) -> None:
         for i in range(out.shape[0]):
-            shuffle(rngs[i], out[i])
+            shuffle(out[i], rng=rngs[i])
 
     rngs = np.random.default_rng(3).spawn(4)
     out = np.tile(np.arange(50), (4, 1))
