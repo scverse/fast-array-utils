@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import sys
 import warnings
+from contextlib import suppress
 from functools import update_wrapper, wraps
 from types import FunctionType
 from typing import TYPE_CHECKING, Literal, cast, overload
@@ -22,7 +23,10 @@ from typing import TYPE_CHECKING, Literal, cast, overload
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from ._shuffle import shuffle
+    import numpy as np
+    from numpy.typing import NDArray
+
+    from ..typing import RNGLike, SeedLike
 
 
 __all__ = ["TheadingCategory", "ThreadingLayer", "njit", "shuffle"]
@@ -141,12 +145,26 @@ def _copy_function[F: FunctionType](f: F, **overrides: object) -> F:
     return new
 
 
-if not TYPE_CHECKING:  # mypy sees the TYPE_CHECKING import above
+def shuffle(arr: NDArray[np.number], /, *, rng: RNGLike | SeedLike | None = None) -> None:
+    """Shuffle a 1-D array in place, with the same draws and result as ``np.random.default_rng(rng).shuffle(arr)``.
 
-    def __getattr__(name: str) -> object:
-        if name == "shuffle":  # needs numba, which this module doesn’t import
-            from ._shuffle import shuffle
+    numba code can call it too, with a :class:`~numpy.random.Generator` as ``rng``,
+    e.g. in a ``numba.prange`` loop with one generator per row (``numba.typed.List(rng.spawn(n))``).
+    numba’s own :meth:`~numpy.random.Generator.shuffle` gives the same result but runs slower on large arrays.
 
-            return shuffle
-        msg = f"module {__name__!r} has no attribute {name!r}"
-        raise AttributeError(msg)
+    Parameters
+    ----------
+    arr
+        The 1-D array to shuffle.
+    rng
+        Seed or generator for the random draws, passed to :func:`numpy.random.default_rng`.
+    """
+    import numpy as np
+
+    from ._shuffle import _shuffle
+
+    _shuffle(arr, np.random.default_rng(rng))
+
+
+with suppress(ImportError):  # registers the overload that lets numba code call `shuffle`
+    from . import _shuffle  # noqa: F401
