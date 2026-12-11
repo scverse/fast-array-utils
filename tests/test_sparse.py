@@ -77,7 +77,7 @@ def test_to_cs(
         with WARNS_NUMBA if mat.format != sp_fmt else nullcontext():
             assert_same_cs(convert(mat, sp_fmt), mat.asformat(sp_fmt))
         return
-    numba = pytest.importorskip("numba")  # untyped module: the stubs lack set_num_threads
+    import numba
 
     from fast_array_utils.conv.scipy import _transpose
 
