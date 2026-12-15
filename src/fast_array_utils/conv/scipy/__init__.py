@@ -22,10 +22,20 @@ __all__ = ["sparse_indicator", "to_csc", "to_csr", "to_dense"]
 
 
 @overload
-def sparse_indicator(codes: NDArray[np.integer], n_categories: int, /, *, dtype: DTypeLike = np.float64) -> types.csr_array: ...
+def sparse_indicator[DT: np.number | np.bool = np.float64](
+    codes: NDArray[np.integer], n_categories: int, /, *, dtype: type[DT] | np.dtype[DT] = ...
+) -> types.csr_array[DT]: ...
 @overload
-def sparse_indicator(categorical: pd.Categorical, /, *, dtype: DTypeLike = np.float64) -> types.csr_array: ...
-def sparse_indicator(codes: NDArray[np.integer] | pd.Categorical, n_categories: int | None = None, /, *, dtype: DTypeLike = np.float64) -> types.csr_array:
+def sparse_indicator[C: (str, int, float, object), DT: np.number | np.bool = np.float64](
+    categorical: pd.Categorical[C], /, *, dtype: type[DT] | np.dtype[DT] = ...
+) -> types.csr_array[DT]: ...
+@overload  # dtype not statically known, e.g. a string
+def sparse_indicator(codes: NDArray[np.integer], n_categories: int, /, *, dtype: DTypeLike) -> types.csr_array[np.number | np.bool]: ...
+@overload
+def sparse_indicator[C: (str, int, float, object)](categorical: pd.Categorical[C], /, *, dtype: DTypeLike) -> types.csr_array[np.number | np.bool]: ...
+def sparse_indicator[C: (str, int, float, object)](
+    codes: NDArray[np.integer] | pd.Categorical[C], n_categories: int | None = None, /, *, dtype: DTypeLike = np.float64
+) -> types.csr_array[np.number | np.bool]:
     """One-hot encode category codes as a sparse ``(n_obs, n_categories)`` indicator matrix.
 
     Row ``i`` has a single ``1`` in column ``codes[i]``. A negative code (missing label) leaves its row empty.
@@ -43,6 +53,21 @@ def sparse_indicator(codes: NDArray[np.integer] | pd.Categorical, n_categories: 
     Returns
     -------
     A :class:`scipy.sparse.csr_array`.
+
+    Example
+    -------
+    >>> import numpy as np
+    >>> ind = sparse_indicator(np.array([0, 2, -1, 2]), 3)
+    >>> ind.toarray()
+    array([[1., 0., 0.],
+           [0., 0., 1.],
+           [0., 0., 0.],
+           [0., 0., 1.]])
+
+    Its transpose sums values per category:
+
+    >>> ind.T @ np.array([1.0, 2.0, 3.0, 4.0])
+    array([1., 0., 6.])
     """
     from scipy.sparse import csr_array
 
