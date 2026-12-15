@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 import pytest
 
-from fast_array_utils.conv.scipy import to_csc, to_csr, to_dense
+from fast_array_utils.conv.scipy import sparse_indicator, to_csc, to_csr, to_dense
 from testing.fast_array_utils import Flags
 
 
@@ -102,6 +102,38 @@ def test_to_cs_unsorted_and_duplicates(sp_fmt: Literal["csr", "csc"]) -> None:
         mat = sparse.csc_matrix((data, indices, indptr), shape=(3, 2))
     with WARNS_NUMBA if not find_spec("numba") else nullcontext():
         assert_same_cs(convert(mat, sp_fmt), mat.asformat(sp_fmt))
+
+
+@pytest.mark.parametrize(
+    ("codes", "expected"),
+    [
+        pytest.param([1, -1, 0, 1], [[0, 1, 0], [0, 0, 0], [1, 0, 0], [0, 1, 0]], id="missing"),  # category 2 unused
+        pytest.param([2, 0], [[0, 0, 1], [1, 0, 0]], id="none_missing"),
+    ],
+)
+@pytest.mark.parametrize("categorical", [False, True], ids=["codes", "categorical"])
+def test_sparse_indicator(codes: list[int], expected: list[list[int]], *, categorical: bool) -> None:
+    if categorical:
+        cat = pytest.importorskip("pandas").Categorical.from_codes(codes, categories=["a", "b", "c"])
+        ind = sparse_indicator(cat, dtype=np.float32)
+    else:
+        ind = sparse_indicator(np.array(codes), 3, dtype=np.float32)
+    assert ind.format == "csr"
+    assert ind.dtype == np.float32
+    np.testing.assert_array_equal(ind.toarray(), expected)
+
+
+@pytest.mark.parametrize(
+    ("codes", "n", "err", "match"),
+    [
+        ([0, 1], None, TypeError, r"n_categories is required"),
+        ([0.7, 1.2], 2, TypeError, r"must be integers"),
+        ([0, 5], 3, ValueError, r"out of range"),
+    ],
+)
+def test_sparse_indicator_invalid(codes: list[float], n: int | None, err: type[Exception], match: str) -> None:
+    with pytest.raises(err, match=match):
+        sparse_indicator(np.array(codes), n)  # type: ignore[arg-type]
 
 
 @pytest.mark.benchmark
