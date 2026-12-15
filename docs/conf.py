@@ -45,9 +45,13 @@ xref_overrides = {
     "np.int64": ("py:attr", "numpy.int64"),
     "np.generic": "numpy.generic",
     "np.floating": "numpy.floating",
+    "np.number": "numpy.number",
+    "np.bool": "numpy.bool",
+    "types.csr_array": "scipy.sparse.csr_array",
     "np.random.Generator": "numpy.random.Generator",
     "pd.Categorical": "pandas.Categorical",
 }
 nitpick_ignore = [
-    ("py:class", name) for name in ["A", "P", "R", "Arr", "Array", "Inner", "ToDType", "_DTypeLikeNum", "testing.fast_array_utils._array_type._DTypeLikeNum"]
+    ("py:class", name)
+    for name in ["A", "C", "DT", "P", "R", "Arr", "Array", "Inner", "ToDType", "_DTypeLikeNum", "testing.fast_array_utils._array_type._DTypeLikeNum"]
 ]
