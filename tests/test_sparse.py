@@ -104,22 +104,31 @@ def test_to_cs_unsorted_and_duplicates(sp_fmt: Literal["csr", "csc"]) -> None:
         assert_same_cs(convert(mat, sp_fmt), mat.asformat(sp_fmt))
 
 
-def test_sparse_indicator() -> None:
-    codes = np.array([1, -1, 0, 1])  # one missing label, category 2 unused
-    expected = np.array([[0, 1, 0], [0, 0, 0], [1, 0, 0], [0, 1, 0]], dtype=np.float64)
-    ind = sparse_indicator(codes, 3)
+@pytest.mark.parametrize("kind", ["codes", "categorical"])
+def test_sparse_indicator(kind: Literal["codes", "categorical"]) -> None:
+    if kind == "codes":
+        codes = np.array([1, -1, 0, 1])  # one missing, category 2 unused
+        ind, ind32 = sparse_indicator(codes, 3), sparse_indicator(codes, 3, dtype=np.float32)
+    else:
+        pd = pytest.importorskip("pandas")
+        cat = pd.Categorical(["b", None, "a", "b"], categories=["a", "b", "c"])
+        ind, ind32 = sparse_indicator(cat), sparse_indicator(cat, dtype=np.float32)
     assert ind.format == "csr"
-    assert ind.has_sorted_indices
-    np.testing.assert_array_equal(ind.toarray(), expected)
-    assert sparse_indicator(codes, 3, dtype=np.float32).dtype == np.float32
-    np.testing.assert_array_equal(sparse_indicator(np.array([2, 0]), 3).toarray(), [[0, 0, 1], [1, 0, 0]])  # nothing missing
+    np.testing.assert_array_equal(ind.toarray(), [[0, 1, 0], [0, 0, 0], [1, 0, 0], [0, 1, 0]])
+    assert ind32.dtype == np.float32
 
 
-def test_sparse_indicator_categorical() -> None:
-    pd = pytest.importorskip("pandas")
-    cat = pd.Categorical(["b", None, "a", "b"], categories=["a", "b", "c"])  # one missing, "c" unused
-    expected = np.array([[0, 1, 0], [0, 0, 0], [1, 0, 0], [0, 1, 0]], dtype=np.float64)
-    np.testing.assert_array_equal(sparse_indicator(cat).toarray(), expected)
+def test_sparse_indicator_no_missing() -> None:
+    np.testing.assert_array_equal(sparse_indicator(np.array([2, 0]), 3).toarray(), [[0, 0, 1], [1, 0, 0]])
+
+
+def test_sparse_indicator_invalid() -> None:
+    with pytest.raises(TypeError, match=r"n_categories is required"):
+        sparse_indicator(np.array([0, 1]))  # type: ignore[call-overload]
+    with pytest.raises(TypeError, match=r"must be integers"):
+        sparse_indicator(np.array([0.7, 1.2]), 2)
+    with pytest.raises(ValueError, match=r"out of range"):
+        sparse_indicator(np.array([0, 5]), 3)
 
 
 @pytest.mark.benchmark

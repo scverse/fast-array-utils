@@ -42,23 +42,27 @@ def sparse_indicator(codes: NDArray[np.integer] | pd.Categorical, n_categories: 
 
     Returns
     -------
-    A :class:`scipy.sparse.csr_array` with sorted indices. ``.T`` is a CSC view of shape ``(n_categories, n_obs)``
-    that :func:`to_csr` turns into CSR in parallel.
+    A :class:`scipy.sparse.csr_array`.
     """
     from scipy.sparse import csr_array
 
-    if isinstance(codes, np.ndarray):
-        if n_categories is None:
-            msg = "n_categories is required when passing codes"
-            raise TypeError(msg)
-        c, n = codes, n_categories
-    else:
+    if n_categories is not None:
+        c, n = np.asarray(codes), n_categories
+    elif not isinstance(codes, np.ndarray):
         c, n = np.asarray(codes.codes), len(codes.categories)
+    else:
+        msg = "n_categories is required when passing codes"
+        raise TypeError(msg)
+    if not np.issubdtype(c.dtype, np.integer):
+        msg = f"codes must be integers, got {c.dtype}"
+        raise TypeError(msg)
+    if c.size > 0 and c.max() >= n:
+        msg = f"code {c.max()} is out of range for {n} categories"
+        raise ValueError(msg)
     keep = c >= 0
     idx = np.int32 if c.size <= np.iinfo(np.int32).max else np.int64
-    # one entry per kept row, so the row pointers are a running count and nothing needs sorting
-    if keep.all():  # no missing labels: the count is just the row number
-        indptr, indices = np.arange(c.size + 1, dtype=idx), c.astype(idx)
+    if keep.all():  # no missing labels: the row pointers are just the row numbers
+        indptr, indices = np.arange(c.size + 1, dtype=idx), c.astype(idx, copy=False)
     else:
         indptr, indices = np.zeros(c.size + 1, dtype=idx), c[keep].astype(idx)
         np.cumsum(keep, out=indptr[1:])
