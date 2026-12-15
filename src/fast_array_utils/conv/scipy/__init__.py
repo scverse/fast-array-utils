@@ -12,12 +12,59 @@ import numpy as np
 if TYPE_CHECKING:
     from typing import Literal
 
-    from numpy.typing import NDArray
+    import pandas as pd
+    from numpy.typing import DTypeLike, NDArray
 
     from ... import types
 
 
-__all__ = ["to_csc", "to_csr", "to_dense"]
+__all__ = ["sparse_indicator", "to_csc", "to_csr", "to_dense"]
+
+
+@overload
+def sparse_indicator(codes: NDArray[np.integer], n_categories: int, /, *, dtype: DTypeLike = np.float64) -> types.csr_array: ...
+@overload
+def sparse_indicator(categorical: pd.Categorical, /, *, dtype: DTypeLike = np.float64) -> types.csr_array: ...
+def sparse_indicator(codes: NDArray[np.integer] | pd.Categorical, n_categories: int | None = None, /, *, dtype: DTypeLike = np.float64) -> types.csr_array:
+    """One-hot encode category codes as a sparse ``(n_obs, n_categories)`` indicator matrix.
+
+    Row ``i`` has a single ``1`` in column ``codes[i]``. A negative code (missing label) leaves its row empty.
+
+    Parameters
+    ----------
+    codes
+        Integer category code per observation, or a :class:`pandas.Categorical`,
+        in which case ``n_categories`` is taken from it.
+    n_categories
+        Number of columns. Required when passing ``codes``.
+    dtype
+        Data type of the stored ones.
+
+    Returns
+    -------
+    A :class:`scipy.sparse.csr_array` with sorted indices. ``.T`` is a CSC view of shape ``(n_categories, n_obs)``
+    that :func:`to_csr` turns into CSR in parallel.
+    """
+    from scipy.sparse import csr_array
+
+    if isinstance(codes, np.ndarray):
+        if n_categories is None:
+            msg = "n_categories is required when passing codes"
+            raise TypeError(msg)
+        c, n = codes, n_categories
+    else:
+        c, n = np.asarray(codes.codes), len(codes.categories)
+    keep = c >= 0
+    idx = np.int32 if c.size <= np.iinfo(np.int32).max else np.int64
+    # one entry per kept row, so the row pointers are a running count and nothing needs sorting
+    if keep.all():  # no missing labels: the count is just the row number
+        indptr, indices = np.arange(c.size + 1, dtype=idx), c.astype(idx)
+    else:
+        indptr, indices = np.zeros(c.size + 1, dtype=idx), c[keep].astype(idx)
+        np.cumsum(keep, out=indptr[1:])
+    out = csr_array((np.ones(indices.size, dtype=dtype), indices, indptr), shape=(c.size, n))
+    out.has_sorted_indices = True
+    return out
 
 
 def to_dense(x: types.spmatrix | types.sparray, order: Literal["C", "F"] = "C") -> NDArray[np.generic]:

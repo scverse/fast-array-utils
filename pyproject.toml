@@ -63,6 +63,7 @@ typecheck = [
   "array-api-compat!=1.15",                                               # https://github.com/data-apis/array-api-compat/issues/436
   "cupy-stubs>=1.4",
   "mypy",
+  "pandas-stubs",
   # TODO: back to PyPI once https://github.com/scipy/scipy-stubs/pull/2880 is released
   "scipy-stubs @ git+https://github.com/flying-sheep/scipy-stubs@spbase",
   "scverse-doc",

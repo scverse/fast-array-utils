@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 import pytest
 
-from fast_array_utils.conv.scipy import to_csc, to_csr, to_dense
+from fast_array_utils.conv.scipy import sparse_indicator, to_csc, to_csr, to_dense
 from testing.fast_array_utils import Flags
 
 
@@ -102,6 +102,24 @@ def test_to_cs_unsorted_and_duplicates(sp_fmt: Literal["csr", "csc"]) -> None:
         mat = sparse.csc_matrix((data, indices, indptr), shape=(3, 2))
     with WARNS_NUMBA if not find_spec("numba") else nullcontext():
         assert_same_cs(convert(mat, sp_fmt), mat.asformat(sp_fmt))
+
+
+def test_sparse_indicator() -> None:
+    codes = np.array([1, -1, 0, 1])  # one missing label, category 2 unused
+    expected = np.array([[0, 1, 0], [0, 0, 0], [1, 0, 0], [0, 1, 0]], dtype=np.float64)
+    ind = sparse_indicator(codes, 3)
+    assert ind.format == "csr"
+    assert ind.has_sorted_indices
+    np.testing.assert_array_equal(ind.toarray(), expected)
+    assert sparse_indicator(codes, 3, dtype=np.float32).dtype == np.float32
+    np.testing.assert_array_equal(sparse_indicator(np.array([2, 0]), 3).toarray(), [[0, 0, 1], [1, 0, 0]])  # nothing missing
+
+
+def test_sparse_indicator_categorical() -> None:
+    pd = pytest.importorskip("pandas")
+    cat = pd.Categorical(["b", None, "a", "b"], categories=["a", "b", "c"])  # one missing, "c" unused
+    expected = np.array([[0, 1, 0], [0, 0, 0], [1, 0, 0], [0, 1, 0]], dtype=np.float64)
+    np.testing.assert_array_equal(sparse_indicator(cat).toarray(), expected)
 
 
 @pytest.mark.benchmark
