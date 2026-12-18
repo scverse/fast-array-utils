@@ -8,6 +8,7 @@
    conv
    stats
    cluster
+   graph
    numba
    typing
    testing
